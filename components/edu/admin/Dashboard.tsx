@@ -7,7 +7,7 @@ import { useEdu } from '../../../lib/edu-store';
 import { addDays, kstDay, relTime, fmtLong } from '../../../lib/learning';
 import { Button, CharacterAvatar, Empty, PageHead, Pill, StatCard, statusLabel, statusTone } from '../ui';
 
-const KIND_LABEL: Record<string, string> = { login: '로그인', lesson_complete: '강의 완료', quiz: '퀴즈 응시', question: '질문', submit: '과제 제출', certificate: '수료', reply: '답변', member_status: '교육생 상태 변경', member_role: '역할 변경', course_delete: '과정 삭제', lesson_delete: '강의 삭제', review_submission: '과제 검토', password_reset: '비밀번호 재설정', member_delete: '교육생 삭제' };
+import { KIND_LABEL } from './Members';
 
 export function AdminDashboard() {
   const { data, courses, lessons, go, openModal, ls, pct } = useEdu();
@@ -37,7 +37,7 @@ export function AdminDashboard() {
       <PageHead title="교육 운영을 한눈에." sub="교육생의 시작부터 수료까지, 학습의 흐름을 관리하세요." action={<Button small onClick={() => openModal('course', { title: '', description: '', category: '입문', level: '입문', image: 1, position: courses.length + 1, published: 0, objectives: '', instructor: '' })}><Plus size={17} /> 교육 과정 등록</Button>} />
       <div className="stats-grid">
         <StatCard icon={Users} label="전체 교육생" value={students.length + '명'} sub={`승인 대기 ${students.filter((u) => u.status === 'pending').length}명`} />
-        <StatCard icon={Activity} label="최근 7일 최대 동시 학습자" value={activeWeek + '명'} sub={`오늘 ${series[29].learners}명 · ${series[29].minutes}분`} />
+        <StatCard icon={Activity} label="최근 7일 하루 최대 학습자" value={activeWeek + '명'} sub={`오늘 ${series[29].learners}명 · ${series[29].minutes}분`} />
         <StatCard icon={CheckCircle2} label="누적 강의 완료" value={finished + '회'} sub={`운영 과정 ${courses.filter((c) => c.published).length}개 · 영상 ${lessons.filter((l) => l.video).length}개`} />
         <StatCard icon={Trophy} label="수료증 발급" value={(data.allCertificates ?? []).length + '건'} />
       </div>

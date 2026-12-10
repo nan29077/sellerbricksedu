@@ -20,7 +20,7 @@ export const SETTING_DEFAULTS = {
   auto_reminders: '1', // 일정 시작 전·과제 마감 전날·장기 미학습 자동 알림
   mail_notify: '1', // 메일 발송 설정이 있으면 주요 알림을 메일로도 보냄
   quiz_reveal: 'pass', // 확인 문제 정답 공개 시점: pass(통과 후) | always(제출 직후)
-  site_origin: '', // 메일 링크에 쓰는 사이트 주소(비우면 마지막 접속 주소)
+  site_origin: '', // 메일 링크에 쓰는 사이트 주소(비우면 최고 관리자가 접속한 주소를 기록)
   // 약관·개인정보 (비어 있으면 기본 문안 사용)
   terms_text: '',
   privacy_text: '',

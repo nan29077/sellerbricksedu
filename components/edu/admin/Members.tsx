@@ -8,6 +8,8 @@ import { Button, CharacterAvatar, Empty, PageHead, Pill, ProgressBar, Tabs, stat
 import type { AdminUser } from '../../../lib/types';
 
 type Status = 'all' | 'pending' | 'active' | 'suspended' | 'staff' | 'inactive';
+/** 유효한 비밀번호 설정·재설정 링크의 종류 */
+const RESET_LABEL: Record<string, string> = { request: '재설정 요청 중(링크 전달 필요)', mail: '재설정 메일 발송됨', admin: '재설정 링크 발급됨', invite: '초대 링크(비밀번호 설정 전)', invite_mail: '초대 메일 발송됨(비밀번호 설정 전)' };
 
 export function AdminMembers({ report = false }: { report?: boolean }) {
   const { data, courses, lessons, perform, ask, openModal, setToast, act, superAdmin, user: me } = useEdu();
@@ -24,7 +26,7 @@ export function AdminMembers({ report = false }: { report?: boolean }) {
   const [weekAgo] = useState(() => new Date(Date.now() - 7 * 86400000).toISOString());
   const list = useMemo(() => users.filter((u) =>
     (status === 'staff' ? u.role !== 'student' : u.role === 'student') &&
-    (u.name.includes(search) || u.email.includes(search)) &&
+    (!search.trim() || u.name.toLowerCase().includes(search.trim().toLowerCase()) || u.email.toLowerCase().includes(search.trim().toLowerCase())) &&
     (cohortFilter === 'all' || (cohortFilter === 'none' ? !u.cohort_id : u.cohort_id === cohortFilter)) &&
     (status === 'all' || status === 'staff' || (status === 'inactive' ? u.status === 'active' && (!u.last_active || u.last_active < weekAgo) : u.status === status)))
     .sort((a, b) => sort === 'name' ? a.name.localeCompare(b.name) : sort === 'progress' ? b.completed - a.completed : sort === 'active' ? (b.last_active || '').localeCompare(a.last_active || '') : b.created.localeCompare(a.created)), [users, search, cohortFilter, status, sort, weekAgo]);
@@ -121,7 +123,7 @@ export function AdminMembers({ report = false }: { report?: boolean }) {
                 {data.demo && data.needsAdmin && !u.id.startsWith('demo-') && u.role !== 'admin' && <Button small onClick={async () => { if (await ask(`${u.name}님을 최고 관리자로 지정할까요?`, '실제 최고 관리자가 아직 없어 최초 1회만 지정할 수 있어요. 지정 후 그 계정으로 로그인해 체험 계정을 꺼 주세요.')) perform('bootstrap_admin', { id: u.id }, '최고 관리자로 지정했습니다. 해당 계정으로 로그인해 주세요.'); }}><ShieldCheck size={14} /> 최고 관리자로 지정</Button>}
                 {staff && superAdmin && !isMe && <Button secondary small danger title="계정 삭제" onClick={async () => { if (await ask(`${u.name}님의 운영진 계정을 삭제할까요?`, undefined, { danger: true, confirmLabel: '삭제' })) perform('member_delete', { id: u.id }, '계정을 삭제했습니다.'); }}><Trash2 size={14} /></Button>}
               </div>
-              {reset && superAdmin && <div className="info-note small"><KeyRound size={13} /> 재설정 요청 중 · {new Date(reset.expires).toLocaleString('ko-KR')}까지 <button className="text-link" onClick={() => { navigator.clipboard?.writeText(`${location.origin}/reset/${reset.token}`); setToast('재설정 링크를 복사했습니다.'); }}><Copy size={12} /> 링크 복사</button></div>}
+              {reset && superAdmin && <div className="info-note small"><KeyRound size={13} /> {RESET_LABEL[reset.kind || 'request'] || '재설정 링크'} · {new Date(reset.expires).toLocaleString('ko-KR')}까지 <button className="text-link" onClick={() => { navigator.clipboard?.writeText(`${location.origin}/reset/${reset.token}`); setToast('재설정 링크를 복사했습니다.'); }}><Copy size={12} /> 링크 복사</button></div>}
             </div>
           );
         })}
@@ -160,7 +162,7 @@ function ProgressMatrix({ list }: { list: AdminUser[] }) {
   );
 }
 
-const KIND_LABEL: Record<string, string> = { login: '로그인', consent: '약관 동의', lesson_complete: '강의 완료', quiz: '퀴즈 응시', question: '질문 등록', submit: '과제 제출', certificate: '수료', reply: '질문 답변', member_status: '교육생 상태 변경', member_role: '역할 변경', course_delete: '과정 삭제', lesson_delete: '강의 삭제', review_submission: '과제 검토', password_reset: '비밀번호 재설정', member_delete: '계정 삭제', nudge: '알림 발송', post: '라운지 글', progress_reset: '진도 초기화' };
+const KIND_LABEL: Record<string, string> = { login: '로그인', consent: '약관 동의', lesson_complete: '강의 완료', quiz: '퀴즈 응시', question: '질문 등록', submit: '과제 제출', certificate: '수료', reply: '질문 답변', member_status: '교육생 상태 변경', member_role: '역할 변경', course_delete: '과정 삭제', lesson_delete: '강의 삭제', review_submission: '과제 검토', password_reset: '비밀번호 재설정', member_delete: '계정 삭제', nudge: '알림 발송', post: '라운지 글', progress_reset: '진도 초기화', invite: '교육생 등록', settings: '설정 변경', email_verified: '이메일 인증', password_change: '비밀번호 변경', password_set: '비밀번호 설정', mfa_enable: '2단계 인증 켬', mfa_disable: '2단계 인증 해제', mfa_reset: '2단계 인증 초기화', oauth_takeover_guard: '소셜 연결(기존 비밀번호 무효화)', certificate_reconcile: '수료증 일괄 점검', maintenance: '자동 알림·정리 실행', content_import: '콘텐츠 가져오기' };
 export { KIND_LABEL };
 
 export function AdminActivity() {
@@ -168,7 +170,7 @@ export function AdminActivity() {
   const [kind, setKind] = useState('all');
   const [search, setSearch] = useState('');
   if (!data) return null;
-  const list = (data.activity ?? []).filter((a) => (kind === 'all' || a.kind === kind) && (!search || a.name.includes(search) || a.detail.includes(search)));
+  const list = (data.activity ?? []).filter((a) => (kind === 'all' || a.kind === kind) && (!search.trim() || a.name.toLowerCase().includes(search.trim().toLowerCase()) || a.detail.toLowerCase().includes(search.trim().toLowerCase())));
   const kinds = Array.from(new Set((data.activity ?? []).map((a) => a.kind)));
   return (
     <>

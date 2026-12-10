@@ -397,6 +397,98 @@ r = await fetch(BASE + '/sitemap.xml');
 r = await fetch(BASE + '/');
 check('보안 헤더(nosniff·X-Frame-Options)', r.headers.get('x-content-type-options') === 'nosniff' && r.headers.get('x-frame-options') === 'SAMEORIGIN');
 
+// ── v5 점검: 운영 관리자 권한, 주소 위조 방지, 체험 관리자 개인정보 보호, 입력 검증
+{
+  const stampNow = Date.now();
+  // 운영 관리자(manager) 계정 준비: 가입 → 최고 관리자가 지정(승인 포함)
+  const MGR = { email: `smoke-mgr-${stampNow}@test.local`, password: 'smokemanager1234' };
+  await client('regm').call('register', { name: '점검운영자', email: MGR.email, password: MGR.password, agree: true });
+  const mgrUser = (await A.get()).json.users.find((u) => u.email === MGR.email);
+  r = await A.call('member', { id: mgrUser?.id, role: 'manager' });
+  check('최고 관리자가 운영 관리자 지정', r.status === 200, r.json.error);
+  const M = client('manager');
+  r = await M.call('login', MGR);
+  check('운영 관리자 로그인(지정과 함께 승인)', r.status === 200 && r.json.user?.role === 'manager', r.json.error);
+  const mp = (await M.get()).json;
+  check('운영 관리자: 회원·진도 조회 가능, 연동 설정·재설정 링크 미노출', Array.isArray(mp.users) && mp.users.length > 0 && mp.adminSettings === undefined && (mp.resets || []).length === 0 && mp.superAdmin === false);
+  r = await M.call('announcement', { title: '운영자 공지 점검', body: '운영 관리자가 등록', notify: false });
+  check('운영 관리자: 공지 등록', r.status === 200, r.json.error);
+  const mAnn = (await M.get()).json.announcements.find((a) => a.title === '운영자 공지 점검');
+  check('교육생에게 운영 관리자 공지 표시', (await S.get()).json.announcements.some((a) => a.id === mAnn?.id));
+  r = await M.call('settings', { pass_score: '1' });
+  check('운영 관리자: 연동 설정 차단', r.status === 403);
+  r = await M.call('member', { id: mgrUser?.id === undefined ? 'x' : (await A.get()).json.users.find((u) => u.role === 'student' && !u.id.startsWith('demo-'))?.id || 'x', role: 'admin' });
+  check('운영 관리자: 역할 변경 차단', r.status === 403);
+  r = await M.call('member_delete', { id: 'demo-student' });
+  check('운영 관리자: 계정 삭제 차단', r.status === 403);
+  r = await M.call('reset_link', { userId: (await A.get()).json.user.id });
+  check('운영 관리자: 재설정 링크 발급 차단', r.status === 403);
+  r = await M.call('course_delete', { id: 'start' });
+  check('운영 관리자: 과정 삭제 차단', r.status === 403);
+  r = await M.get('?export=content');
+  check('운영 관리자: 콘텐츠 내보내기 차단', r.status === 403);
+  await A.call('announcement_delete', { id: mAnn?.id });
+
+  // 메일 링크 주소: 저장된 사이트 주소가 요청 헤더보다 우선 (Host 헤더 주입 방지)
+  const before = (await A.get()).json.adminSettings.site_origin || '';
+  const evil = await fetch(BASE + '/api/edu', { headers: { 'X-Forwarded-Host': 'evil.example', 'X-Forwarded-Proto': 'https' } });
+  await evil.text();
+  check('비로그인 요청의 전달 헤더로 사이트 주소가 기록되지 않음', ((await A.get()).json.adminSettings.site_origin || '') === before);
+  await A.call('settings', { site_origin: 'https://campus.example.com' });
+  const victim = (await A.get()).json.users.find((u) => u.role === 'student' && !u.id.startsWith('demo-'));
+  const rl = await fetch(BASE + '/api/edu', { method: 'POST', headers: { 'Content-Type': 'application/json', cookie: jar.admin, 'X-Forwarded-Host': 'evil.example', 'X-Forwarded-Proto': 'https' }, body: JSON.stringify({ action: 'reset_link', userId: victim?.id }) });
+  const rlj = await rl.json().catch(() => ({}));
+  check('재설정 링크는 저장된 사이트 주소 사용(전달 헤더 위조 무시)', rl.status === 200 && String(rlj.link).startsWith('https://campus.example.com/reset/'), rlj.link || rlj.error);
+  const rb = await (await fetch(BASE + '/robots.txt', { headers: { 'X-Forwarded-Host': 'evil.example' } })).text();
+  check('robots.txt 사이트맵 주소도 저장된 주소 사용', rb.includes('Sitemap: https://campus.example.com/sitemap.xml') && !rb.includes('evil.example'));
+  const bad = await fetch(BASE + '/robots.txt', { headers: { 'X-Forwarded-Host': 'evil.example/<script>' } });
+  await A.call('settings', { site_origin: before });
+  check('형식이 잘못된 전달 호스트 무시', bad.status === 200);
+
+  // 체험 관리자: 활동 로그·알림에 실제 회원 이메일이 드러나지 않는다
+  const inv = `pii-${stampNow}@test.local`;
+  r = await A.call('invite', { name: '개인정보점검', email: inv, sendMail: false });
+  check('교육생 직접 등록', r.status === 200 && String(r.json.link).includes('/reset/'), r.json.error);
+  await client('regp').call('register', { name: '가입알림점검', email: `pii2-${stampNow}@test.local`, password: 'smokepii123456', agree: true });
+  const dp = JSON.stringify((await D.get()).json);
+  check('체험 관리자 응답에 실제 회원 이메일 미노출(활동 로그·알림 포함)', !dp.includes(inv) && !dp.includes(`pii2-${stampNow}@test.local`) && !dp.includes(ADMIN.email));
+  check('최고 관리자에게는 가입 신청 알림 전달', (await A.get()).json.notifications.some((n) => String(n.body).includes(`pii2-${stampNow}@test.local`)));
+
+  // 비로그인: 잠긴 강의의 확인 문제 내용은 내려가지 않고 문항 수만 유지
+  const anon = (await X.get()).json;
+  const lockedL = anon.lessons.find((l) => !l.preview && l.questions.length);
+  check('비로그인에 잠긴 강의의 확인 문제 내용 미노출', !!lockedL && lockedL.questions.every((q) => !q.question && (!q.options || !q.options.length)));
+
+  // 과정 복제: 순차 학습·수료 조건 유지
+  r = await A.call('course', { title: '복제 원본 점검', category: '입문', level: '입문', image: 1, position: 99, published: 0, sequential: 1, require_assignments: 1 });
+  const srcId = r.json.id;
+  r = await A.call('course_duplicate', { id: srcId });
+  const dup = (await A.get()).json.courses.find((c) => c.id === r.json.id);
+  check('과정 복제 시 순차 학습·과제 수료 조건 유지', !!dup && dup.sequential === 1 && dup.require_assignments === 1 && dup.published === 0);
+  await A.call('course_delete', { id: srcId }); await A.call('course_delete', { id: dup?.id });
+
+  // 입력 검증
+  r = await A.call('event', { title: '검증', starts: '2030-01-02T10:00', ends: '2030-01-01T10:00', notify: false });
+  check('일정 종료가 시작보다 빠르면 400', r.status === 400);
+  r = await A.call('cohort', { name: '검증기수', starts: '2030-02-01', ends: '2030-01-01', status: 'recruiting' });
+  check('기수 종료일이 시작일보다 빠르면 400', r.status === 400);
+  r = await A.call('cohort', { id: { a: 1 }, name: '검증기수', status: 'recruiting' });
+  check('잘못된 형식의 id 는 500 없이 처리', r.status < 500);
+  r = await A.call('assignment', { title: '검증 과제', courseId: 'no-such-course' });
+  check('없는 과정에 과제 등록 404', r.status === 404);
+  r = await A.call('content_import', { data: { courses: [], lessons: [{ id: 'imp-bad', course_id: 'start', title: '잘못된 챕터', questions: [{ question: 'q', options: ['a', 'b'], answer: 0 }], chapters: '{"a":1}' }] } });
+  check('콘텐츠 가져오기: 잘못된 챕터 형식 400', r.status === 400, r.json.error);
+  r = await A.call('content_import', { data: { courses: [], paths: [{ id: 'imp-path', title: '가져온 경로', courses: '"start"' }] } });
+  const impPath = (await A.get()).json.paths.find((p) => p.id === 'imp-path');
+  check('콘텐츠 가져오기: 경로의 과정 목록이 배열이 아니면 빈 목록으로', r.status === 200 && Array.isArray(impPath?.courses) && impPath.courses.length === 0);
+  await A.call('path_delete', { id: 'imp-path' });
+  r = await fetch(BASE + '/');
+  check('HSTS 헤더', (r.headers.get('strict-transport-security') || '').includes('max-age='));
+
+  // 정리: 점검용 계정 삭제
+  for (const u of (await A.get()).json.users.filter((x) => [MGR.email, inv, `pii2-${stampNow}@test.local`].includes(x.email))) await A.call('member_delete', { id: u.id });
+}
+
 // ── 정리
 await A.call('event_delete', { id: evId });
 await S.call('post_delete', { id: postId });

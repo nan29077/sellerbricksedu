@@ -136,7 +136,9 @@ export function PortalLayout({ children }: { children: ReactNode }) {
     unread: (data.notifications ?? []).filter((n) => !n.read).length,
   };
   const groups: MenuGroup[] = admin ? MENU_ADMIN.map(([g, items]) => [g, items.filter(([p]) => superAdmin || p !== '/admin/settings')] as MenuGroup).filter(([, items]) => items.length) : MENU_STUDENT;
-  const isSel = (p: string) => path === p || (p !== '/learn' && p !== '/admin' && path.startsWith(p + '/')) || (p !== '/learn' && p !== '/admin' && path === p);
+  // 메뉴 선택 표시는 ?status=pending 같은 쿼리를 뺀 경로로 판단
+  const purePath = path.split('?')[0];
+  const isSel = (p: string) => purePath === p || (p !== '/learn' && p !== '/admin' && purePath.startsWith(p + '/'));
   const q = search.trim().toLowerCase();
   const has = (s: string | undefined) => (s || '').toLowerCase().includes(q);
   /** 검색에서 과정을 고르면 포털 안에서 이어서 학습할 강의로 */
@@ -221,7 +223,7 @@ export function PortalLayout({ children }: { children: ReactNode }) {
         <main className="portal-content">{children}</main>
         <nav className="bottom-nav" aria-label="빠른 메뉴">
           {(admin ? BOTTOM_ADMIN : BOTTOM_STUDENT).map(([p, n, Icon, badge]) => (
-            <button key={p} className={path === p ? 'selected' : ''} aria-current={path === p ? 'page' : undefined} onClick={() => go(p)}>
+            <button key={p} className={purePath === p ? 'selected' : ''} aria-current={purePath === p ? 'page' : undefined} onClick={() => go(p)}>
               <Icon size={20} /><span>{n}</span>{badge && counts[badge] > 0 && <small>{counts[badge] > 9 ? '9+' : counts[badge]}</small>}
             </button>
           ))}

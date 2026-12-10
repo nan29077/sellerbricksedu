@@ -65,3 +65,6 @@
 .seo-fallback a{color:var(--purple)}
 html.app-ready .seo-fallback{display:none}
 .inline-tools{margin:-6px 0 18px;align-items:center;flex-wrap:wrap;gap:10px}
+
+/* 그리드 칸 안의 가로 스크롤 요소(모바일 탭·표)가 칸을 밀어내 화면이 좌우로 넘치지 않게 */
+.ai-layout>*,.settings-grid>*,.admin-two>*,.dashboard-bottom>*,.account-settings>*,.account-secondary>*{min-width:0}

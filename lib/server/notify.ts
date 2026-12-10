@@ -42,7 +42,7 @@ export async function notify(userIds: string[], type: NotificationType, title: s
 async function emailNotify(ids: string[], type: NotificationType, title: string, body: string, link: string) {
   const settings = await getSettings();
   if (!mailReady(settings) || settings.mail_notify === '0') return;
-  const origin = settings.site_origin || '';
+  const origin = /^https?:\/\/[^/\s]+$/.test(settings.site_origin || '') && !settings.site_origin.includes('app.local') ? settings.site_origin : '';
   const site = settings.site_name || '셀러브릭스 캠퍼스';
   const rows = (await Promise.all(chunks(ids).map((part) => all<{ id: string; email: string; role: string; prefs: string }>(
     `SELECT users.id, users.email, users.role, COALESCE(user_profiles.notify_prefs,'') AS prefs FROM users LEFT JOIN user_profiles ON user_profiles.user_id=users.id
@@ -54,7 +54,8 @@ async function emailNotify(ids: string[], type: NotificationType, title: string,
 }
 
 export async function notifyAdmins(type: NotificationType, title: string, body = '', link = '') {
-  const admins = await all<{ id: string }>(`SELECT id FROM users WHERE role IN ('admin','manager') AND status='active'`);
+  // 공유 체험 계정은 제외 — 누구나 들어올 수 있는 계정에 회원 이름·이메일이 담긴 알림이 쌓이지 않게 한다
+  const admins = await all<{ id: string }>(`SELECT id FROM users WHERE role IN ('admin','manager') AND status='active' AND id NOT LIKE 'demo-%'`);
   await notify(admins.map((a) => a.id), type, title, body, link);
 }
 

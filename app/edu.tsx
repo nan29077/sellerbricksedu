@@ -133,7 +133,8 @@ export default function Edu() {
 }
 
 function RouterWithHome() {
-  const { path, data, error } = useEdu();
-  if (path === '/' && data && !error) return <PublicLayout className="introduction-page"><Home /></PublicLayout>;
+  const { path, data } = useEdu();
+  // 이미 받은 데이터가 있으면 일시적인 동기화 오류가 나도 홈 화면을 유지한다
+  if (path === '/' && data) return <PublicLayout className="introduction-page"><Home /></PublicLayout>;
   return <Router />;
 }

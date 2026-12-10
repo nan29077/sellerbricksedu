@@ -141,7 +141,7 @@ export interface Payload {
   questions?: { id: string; questions: Question[] }[];
   activity?: Activity[];
   daily?: DailyStat[];
-  resets?: { token: string; user_id: string; expires: number; name: string }[];
+  resets?: { token: string; user_id: string; expires: number; kind?: string; name: string }[];
   oauthAccounts?: { provider: string; user_id: string }[];
   allCertificates?: Certificate[];
   hasAiKey?: boolean;

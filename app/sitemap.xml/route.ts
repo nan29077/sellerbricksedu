@@ -1,12 +1,15 @@
+import { publicOrigin, canonicalOrigin } from '../../lib/server/http';
+import { getSettings } from '../../lib/server/settings';
 import { seed, all } from '../../lib/server/db';
 
 /** 공개 페이지와 공개 과정 목록 */
 export async function GET(req: Request) {
-  const origin = new URL(req.url).origin;
+  let origin = publicOrigin(req);
   const today = new Date().toISOString().slice(0, 10);
   let courses: { id: string }[] = [];
   try {
     await seed();
+    origin = canonicalOrigin(req, await getSettings()); // 요청 헤더 대신 저장된 대표 주소 우선
     courses = await all<{ id: string }>('SELECT id FROM courses WHERE published=1 ORDER BY position');
   } catch { /* DB 오류 시 고정 페이지만 */ }
   const pages: [string, string, string][] = [

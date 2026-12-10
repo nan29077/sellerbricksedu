@@ -155,7 +155,7 @@ export function LoginPage({ redirectTo }: { redirectTo?: string }) {
 }
 
 export function ResetPage({ token }: { token: string }) {
-  const { act, go, busy } = useEdu();
+  const { act, go, busy, load } = useEdu();
   const [pw, setPw] = useState({ a: '', b: '' });
   const [message, setMessage] = useState('');
   const [mfa, setMfa] = useState('');
@@ -176,7 +176,7 @@ export function ResetPage({ token }: { token: string }) {
             const j = await act('reset', { token, password: pw.a });
             setMessage(j.message);
             if (j.mfa) setMfa(j.mfa);
-            else if (j.message?.includes('로그인했습니다')) setTimeout(() => go('/learn'), 800);
+            else if (j.message?.includes('로그인했습니다')) { const d = await load(); const role = d?.user?.role; setTimeout(() => go(role === 'admin' || role === 'manager' ? '/admin' : '/learn'), 800); }
           } catch (err: any) { setMessage(err.message); }
         }}>
           <label>새 비밀번호<input type="password" required minLength={10} value={pw.a} onChange={(e) => setPw({ ...pw, a: e.target.value })} autoComplete="new-password" /></label>

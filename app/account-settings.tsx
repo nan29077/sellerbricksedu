@@ -106,7 +106,8 @@ export default function AccountSettings({ user, busy, save }: { user: any; busy:
             </form>
           )}
         </section>
-        {admin && <MfaSection user={user} />}
+        {/* 운영진 전용. 역할이 바뀐 뒤에도 2단계 인증이 켜져 있으면 해제할 수 있게 표시 */}
+        {(admin || !!user.mfa) && <MfaSection user={user} />}
         <section className="panel">
           <h2>로그인 관리</h2>
           <p className="muted">현재 기기의 로그인은 유지하고 다른 기기의 로그인을 모두 해제합니다.</p>

@@ -216,7 +216,7 @@ export function EduModals() {
         )}
         {modal.type === 'invite_bulk' && (
           <>
-            <p className="muted">한 줄에 한 명씩 <code>이름, 이메일, 기수명</code> 형식으로 붙여 넣으세요. 기수는 생략 가능하며 즉시 학습 가능 상태로 등록됩니다. 등록 후 교육생은 로그인 화면의 &lsquo;비밀번호를 잊으셨나요?&rsquo;로 비밀번호를 설정합니다.</p>
+            <p className="muted">한 줄에 한 명씩 <code>이름, 이메일, 기수명</code> 형식으로 붙여 넣으세요. 기수는 생략 가능하며 즉시 학습 가능 상태로 등록됩니다. {data?.mailReady ? '등록하면 교육생에게 비밀번호 설정 링크(7일 유효)가 담긴 초대 메일을 보냅니다.' : '등록하면 교육생별 비밀번호 설정 링크(7일 유효)가 CSV 파일로 내려받아지니 각자에게 전달해 주세요.'}</p>
             <label>기본 기수 (CSV에 없을 때)<select value={editor.cohortId || ''} onChange={(e) => set('cohortId', e.target.value)}><option value="">미배정</option>{(data?.cohorts ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
             <label>CSV<textarea required rows={10} value={editor.csv || ''} onChange={(e) => set('csv', e.target.value)} placeholder={'김셀러, seller1@example.com, 1기\n이라이브, seller2@example.com'} /></label>
           </>
@@ -347,6 +347,8 @@ function LessonForm({ editor, set }: { editor: any; set: (k: string, v: any) => 
                 setBusy(true); setProgress(0);
                 try {
                   const j = await uploadLessonFile(editor.id, 'video', file, setProgress);
+                  // 새 영상 주소를 바로 편집기에 반영 — 길이 감지가 끝나기 전에 저장해도 방금 올린 영상이 지워지지 않게 한다
+                  setEditor((prev: any) => ({ ...prev, video: j.video }));
                   await load();
                   // 영상 길이 자동 감지
                   const url = URL.createObjectURL(file); const v = document.createElement('video'); v.preload = 'metadata'; v.src = url;

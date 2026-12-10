@@ -1,5 +1,5 @@
 import { seed, first, all, HttpError, bumpVersion, dataVersion, background } from '../../../lib/server/db';
-import { out, sameOrigin } from '../../../lib/server/http';
+import { out, sameOrigin, publicOrigin } from '../../../lib/server/http';
 import { current, isStaff, isDemo } from '../../../lib/server/auth';
 import { getSettings, setSetting } from '../../../lib/server/settings';
 import { maybeMaintain } from '../../../lib/server/maintenance';
@@ -136,8 +136,12 @@ export async function GET(req: Request) {
       if (user?.role !== 'admin' || isDemo(user)) return out({ error: '최고 관리자 권한이 필요합니다.' }, 403);
       return Response.json(await admin.exportContent(), { headers: { 'Content-Disposition': `attachment; filename="sellerbricks-campus-content-${new Date().toISOString().slice(0, 10)}.json"`, 'Cache-Control': 'private, no-store' } });
     }
-    // 메일 링크에 쓸 사이트 주소 기억 (관리자가 직접 지정하지 않았을 때)
-    if (!settings.site_origin && !/^(http:\/\/)?(localhost|127\.0\.0\.1)/.test(url.origin)) await setSetting('site_origin', url.origin).catch(() => {});
+    // 메일 링크에 쓸 사이트 주소 기억 (관리자가 직접 지정하지 않았을 때).
+    // 요청 헤더는 누구나 조작할 수 있으므로 실제 최고 관리자가 접속했을 때의 주소만 기록한다.
+    if (user?.role === 'admin' && !isDemo(user) && (!settings.site_origin || settings.site_origin.includes('app.local'))) {
+      const origin = publicOrigin(req);
+      if (!/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\]|app\.local)(:|$)/.test(origin)) await setSetting('site_origin', origin).catch(() => {});
+    }
     const payload = JSON.stringify(await buildPayload(user));
     // 약한 ETag: 내용이 같으면 304 로 폴링 트래픽을 줄인다
     let h = 5381;

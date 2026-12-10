@@ -36,7 +36,11 @@ export async function GET(req: Request, { params }: any) {
     'Cache-Control': 'private, max-age=300',
     ETag: head.httpEtag,
   });
+  headers.set('X-Content-Type-Options', 'nosniff');
+  const ctype = (head.httpMetadata?.contentType || 'video/mp4').toLowerCase();
   if (downloadName) headers.set('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(downloadName)}`);
+  // 영상·자막이 아닌 파일은 저장 키로 직접 요청해도 브라우저에서 열지 않고 내려받게 한다
+  else if (!ctype.startsWith('video/') && !ctype.startsWith('text/vtt')) headers.set('Content-Disposition', 'attachment');
   if (match) headers.set('Content-Range', `bytes ${start}-${end}/${head.size}`);
   return new Response(object.body, { status: match ? 206 : 200, headers });
 }

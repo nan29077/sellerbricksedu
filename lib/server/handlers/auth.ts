@@ -1,5 +1,5 @@
 import { first, run, batch, stmt, now, uid, HttpError } from '../db';
-import { out, str, num, siteUrl, setCookie } from '../http';
+import { out, str, num, canonicalOrigin, setCookie } from '../http';
 import { createSession, destroySession, encodePassword, verifyPassword, checkRateLimit, recordFailure, clearFailures, ipLimit, randomAvatar, sessionToken, isStaff, isDemo, SESSION_COOKIE, type SessionUser } from '../auth';
 import { notify, notifyAdmins, logActivity, EMAIL_TYPES } from '../notify';
 import { sendMail } from '../mail';
@@ -33,7 +33,7 @@ async function sendVerification(req: Request, settings: Record<string, string>, 
     stmt('INSERT INTO email_verifications (token,user_id,email,expires,created) VALUES (?,?,?,?,?)', token, user.id, user.email, Date.now() + 48 * 3600000, now()),
   ]);
   const site = settings.site_name || '셀러브릭스 캠퍼스';
-  return sendMail(settings, user.email, `[${site}] 이메일 주소를 확인해 주세요`, `${user.name}님, 아래 링크를 눌러 이메일 주소를 확인해 주세요. (48시간 유효)\n\n${siteUrl(req)}/verify-email/${token}\n\n가입하지 않았다면 이 메일을 무시해 주세요.`);
+  return sendMail(settings, user.email, `[${site}] 이메일 주소를 확인해 주세요`, `${user.name}님, 아래 링크를 눌러 이메일 주소를 확인해 주세요. (48시간 유효)\n\n${canonicalOrigin(req, settings)}/verify-email/${token}\n\n가입하지 않았다면 이 메일을 무시해 주세요.`);
 }
 
 export async function register({ req, body, settings }: Ctx) {
@@ -125,7 +125,7 @@ export async function forgot({ req, body, settings }: Ctx) {
     stmt('DELETE FROM password_resets WHERE user_id=? OR expires<?', u.id, Date.now()),
     stmt('INSERT INTO password_resets (token,user_id,expires,created,kind) VALUES (?,?,?,?,?)', token, u.id, Date.now() + 3600000, now(), mail ? 'mail' : 'request'),
   ]);
-  const link = `${siteUrl(req)}/reset/${token}`;
+  const link = `${canonicalOrigin(req, settings)}/reset/${token}`;
   const mailed = mail && (await sendMail(settings, email, `[${settings.site_name || '셀러브릭스 캠퍼스'}] 비밀번호 재설정`, `${u.name}님, 아래 링크에서 1시간 내에 비밀번호를 다시 설정해 주세요.\n\n${link}\n\n요청하지 않았다면 이 메일을 무시해 주세요.`));
   if (!mailed) {
     await run("UPDATE password_resets SET kind='request' WHERE token=?", token);

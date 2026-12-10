@@ -14,7 +14,7 @@ export function cookie(req: Request, name: string) {
 }
 
 export function setCookie(name: string, value: string, maxAge: number, req: Request) {
-  const secure = new URL(req.url).protocol === 'https:' ? ' Secure;' : '';
+  const secure = publicOrigin(req).startsWith('https:') ? ' Secure;' : '';
   return `${name}=${value}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAge};${secure}`;
 }
 
@@ -22,13 +22,51 @@ export function clientIp(req: Request) {
   return req.headers.get('cf-connecting-ip') || req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'local';
 }
 
+const firstHeader = (req: Request, name: string) => req.headers.get(name)?.split(',')[0]?.trim() || '';
+
+/**
+ * 방문자가 실제로 보고 있는 사이트 주소.
+ * 배포 플랫폼(ChatGPT Sites 등)은 앞단 프록시를 거쳐 req.url 이 내부 주소(예: https://app.local)로 들어오므로
+ * 전달 헤더(X-Forwarded-Host/Proto, Host)를 우선한다.
+ * 전달 헤더는 요청자가 임의로 보낼 수 있으므로 형식을 검증하고, 메일 링크처럼 다른 사람에게 전달되는 주소에는
+ * 이 값 대신 canonicalOrigin() 을 쓴다.
+ */
+const HOST_RE = /^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?(:\d{1,5})?$/i;
+export function publicOrigin(req: Request) {
+  const u = new URL(req.url);
+  const forwarded = firstHeader(req, 'x-forwarded-host') || firstHeader(req, 'host');
+  const host = HOST_RE.test(forwarded) ? forwarded.toLowerCase() : u.host;
+  const fp = firstHeader(req, 'x-forwarded-proto').toLowerCase();
+  const proto = fp === 'https' || fp === 'http' ? fp : req.headers.get('cf-visitor')?.includes('"https"') ? 'https' : u.protocol.replace(':', '');
+  return `${proto}://${host}`;
+}
+
+/**
+ * 다른 사람에게 전달되는 링크(비밀번호 재설정·이메일 인증·초대 메일, 사이트맵)에 쓰는 대표 주소.
+ * 관리자가 지정했거나 최고 관리자 접속으로 기록된 주소(site_origin)가 있으면 그것만 쓴다 —
+ * 요청 헤더를 조작해 메일 속 링크를 다른 사이트로 바꾸는 공격(Host 헤더 주입)을 막기 위함.
+ */
+export function canonicalOrigin(req: Request, settings: Record<string, string>) {
+  const saved = (settings.site_origin || '').trim().replace(/\/+$/, '');
+  if (/^https?:\/\/[^/\s]+$/.test(saved) && !saved.includes('app.local')) return saved;
+  return publicOrigin(req);
+}
+
+/** CSRF 방지: 다른 사이트에서 보낸 요청만 막는다 (프록시 뒤에서도 동작하도록 호스트 기준 비교) */
 export function sameOrigin(req: Request) {
+  const site = req.headers.get('sec-fetch-site');
+  if (site === 'same-origin' || site === 'none') return true;
+  if (site === 'cross-site') return false;
   const origin = req.headers.get('origin');
-  return !origin || origin === new URL(req.url).origin;
+  if (!origin || origin === 'null') return !origin;
+  let host: string;
+  try { host = new URL(origin).host; } catch { return false; }
+  const allowed = [new URL(req.url).host, firstHeader(req, 'x-forwarded-host'), firstHeader(req, 'host')].filter(Boolean);
+  return allowed.includes(host);
 }
 
 export function siteUrl(req: Request) {
-  return new URL(req.url).origin;
+  return publicOrigin(req);
 }
 
 export const str = (v: unknown, max = 500) => String(v ?? '').trim().slice(0, max);

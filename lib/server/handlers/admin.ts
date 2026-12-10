@@ -1,5 +1,5 @@
 import { first, all, run, batch, stmt, now, uid, chunks, bucket, HttpError } from '../db';
-import { out, str, num, bool, siteUrl } from '../http';
+import { out, str, num, bool, canonicalOrigin } from '../http';
 import { SETTING_DEFAULTS, setSetting, envManaged, mailReady } from '../settings';
 import { notify, logActivity } from '../notify';
 import { isDemo } from '../auth';
@@ -7,7 +7,8 @@ import { sendMailBatch } from '../mail';
 import { maybeIssueCertificate, reconcileCertificates } from './learning';
 import type { AuthedCtx } from './types';
 
-const ids = (v: unknown, single?: unknown): string[] => (Array.isArray(v) ? v : [single]).filter((x) => typeof x === 'string' && x).map((x) => String(x).slice(0, 100));
+/** 대상 id 목록 — 문자열만, 중복 제거, 한 번에 최대 1000명 */
+const ids = (v: unknown, single?: unknown): string[] => Array.from(new Set((Array.isArray(v) ? v : [single]).filter((x) => typeof x === 'string' && x).map((x) => String(x).slice(0, 100)))).slice(0, 1000);
 const VIDEO_URL = (v: string) => !v || v === '/sample-intro.mp4' || v.startsWith('/api/media/') || /^https:\/\/[^\s]+$/.test(v);
 
 /** 더 이상 어떤 강의도 참조하지 않는 업로드 파일(영상·자막)을 R2 에서 지운다 — 과정 복제로 공유된 파일 보호 */
@@ -30,16 +31,19 @@ function inviteMail(site: string, origin: string, name: string, token: string) {
 
 import { CATEGORY_META, LEVELS } from '../../constants';
 const CATEGORIES = CATEGORY_META.map((c) => c.name);
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 // ───────── 기수 ─────────
 export async function cohort({ body }: AuthedCtx) {
   const name = str(body.name, 60);
   if (!name) throw new HttpError(400, '기수명을 입력해 주세요.');
-  if (body.starts && body.ends && body.starts > body.ends) throw new HttpError(400, '종료일은 시작일 이후로 설정해 주세요.');
+  const starts = str(body.starts, 10), ends = str(body.ends, 10);
+  if ((starts && !DAY.test(starts)) || (ends && !DAY.test(ends))) throw new HttpError(400, '교육 기간의 날짜 형식을 확인해 주세요.');
+  if (starts && ends && starts > ends) throw new HttpError(400, '종료일은 시작일 이후로 설정해 주세요.');
   if (!['recruiting', 'active', 'completed'].includes(body.status)) throw new HttpError(400, '기수 상태를 확인해 주세요.');
   await run(
     'INSERT INTO cohorts (id,name,starts,ends,description,status) VALUES (?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,starts=excluded.starts,ends=excluded.ends,description=excluded.description,status=excluded.status',
-    body.id || uid(), name, str(body.starts, 10), str(body.ends, 10), str(body.description, 1000), body.status,
+    body.id ? str(body.id, 100) : uid(), name, starts, ends, str(body.description, 1000), body.status,
   );
   return out({ ok: true });
 }
@@ -78,6 +82,7 @@ export async function member({ body, user }: AuthedCtx) {
   }
   if (body.role) {
     if (!['student', 'admin', 'manager'].includes(body.role)) throw new HttpError(400, '잘못된 역할입니다.');
+    if (targets.length > 90) throw new HttpError(400, '역할 변경은 한 번에 90명까지 할 수 있어요.');
     if (body.role !== 'admin') {
       const left = await first<{ n: number }>(`SELECT COUNT(*) AS n FROM users WHERE role='admin' AND status='active' AND id NOT LIKE 'demo-%' AND id NOT IN (${targets.map(() => '?').join(',')})`, ...targets);
       const touchesAdmin = await first(`SELECT 1 FROM users WHERE role='admin' AND id NOT LIKE 'demo-%' AND id IN (${targets.map(() => '?').join(',')})`, ...targets);
@@ -113,13 +118,13 @@ export async function memberDelete({ body, user }: AuthedCtx) {
   return out({ ok: true });
 }
 /** 관리자가 재설정 링크를 생성해 교육생에게 직접 전달 */
-export async function resetLink({ req, body }: AuthedCtx) {
+export async function resetLink({ req, body, settings }: AuthedCtx) {
   const id = str(body.userId, 100);
   const u = await first<any>('SELECT id FROM users WHERE id=?', id);
   if (!u) throw new HttpError(404, '교육생을 찾을 수 없습니다.');
   const token = uid() + uid();
   await batch([stmt('DELETE FROM password_resets WHERE user_id=?', id), stmt("INSERT INTO password_resets (token,user_id,expires,created,kind) VALUES (?,?,?,?,'admin')", token, id, Date.now() + 24 * 3600000, now())]);
-  return out({ ok: true, link: `${siteUrl(req)}/reset/${token}` });
+  return out({ ok: true, link: `${canonicalOrigin(req, settings)}/reset/${token}` });
 }
 export async function invite({ req, body, settings, user }: AuthedCtx) {
   const email = str(body.email, 200).toLowerCase(), name = str(body.name, 30) || '새 교육생';
@@ -137,10 +142,10 @@ export async function invite({ req, body, settings, user }: AuthedCtx) {
   const mail = mailReady(settings) && body.sendMail !== false;
   const token = await inviteToken(id, mail ? 'invite_mail' : 'invite');
   const site = settings.site_name || '셀러브릭스 캠퍼스';
-  const mailed = mail ? (await sendMailBatch(settings, [{ to: email, ...inviteMail(site, siteUrl(req), name, token) }])) > 0 : false;
+  const mailed = mail ? (await sendMailBatch(settings, [{ to: email, ...inviteMail(site, canonicalOrigin(req, settings), name, token) }])) > 0 : false;
   if (mail && !mailed) await run("UPDATE password_resets SET kind='invite' WHERE token=?", token);
   await logActivity(user.id, 'invite', email);
-  return out({ ok: true, userId: id, mailed, link: `${siteUrl(req)}/reset/${token}` });
+  return out({ ok: true, userId: id, mailed, link: `${canonicalOrigin(req, settings)}/reset/${token}` });
 }
 
 /** 교육생별 관리자 메모 */
@@ -208,8 +213,9 @@ export async function courseDuplicate({ body }: AuthedCtx) {
   const maxPos = await first<{ m: number }>('SELECT COALESCE(MAX(position),0) AS m FROM courses');
   const lessons = await all<any>('SELECT * FROM lessons WHERE course_id=? ORDER BY position', c.id);
   await batch([
-    stmt('INSERT INTO courses (id,title,description,category,image,position,published,level,objectives,instructor) VALUES (?,?,?,?,?,?,0,?,?,?)', nid, c.title + ' (복사본)', c.description, c.category, c.image, (maxPos?.m || 0) + 1, c.level, c.objectives, c.instructor),
-    ...lessons.map((l) => stmt('INSERT INTO lessons (id,course_id,title,summary,duration,position,video,questions,resource,section,chapters,objectives,transcript,preview) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)', uid(), nid, l.title, l.summary, l.duration, l.position, l.video, l.questions, l.resource, l.section, l.chapters, l.objectives, l.transcript, l.preview)),
+    stmt('INSERT INTO courses (id,title,description,category,image,position,published,level,objectives,instructor,sequential,require_assignments) VALUES (?,?,?,?,?,?,0,?,?,?,?,?)', nid, (c.title + ' (복사본)').slice(0, 120), c.description, c.category, c.image, (maxPos?.m || 0) + 1, c.level, c.objectives, c.instructor, c.sequential || 0, c.require_assignments || 0),
+    // 영상·자막 파일은 원본과 공유한다(releaseMedia 가 다른 강의의 참조를 확인한 뒤에만 지운다)
+    ...lessons.map((l) => stmt('INSERT INTO lessons (id,course_id,title,summary,duration,position,video,questions,resource,section,chapters,objectives,transcript,preview,captions) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', uid(), nid, l.title, l.summary, l.duration, l.position, l.video, l.questions, l.resource, l.section, l.chapters, l.objectives, l.transcript, l.preview, l.captions || '')),
   ]);
   return out({ ok: true, id: nid });
 }
@@ -332,6 +338,7 @@ export async function announcement({ body, user }: AuthedCtx) {
   const title = str(body.title, 120), text = str(body.body, 10000);
   if (!title || !text) throw new HttpError(400, '제목과 내용을 입력해 주세요.');
   const cohortId = body.cohortId ? str(body.cohortId, 100) : null;
+  if (cohortId && !(await first('SELECT id FROM cohorts WHERE id=?', cohortId))) throw new HttpError(404, '기수를 찾을 수 없습니다.');
   const id = body.id ? str(body.id, 100) : uid();
   const isNew = !body.id;
   // public: 비로그인 공지사항 페이지에도 표시 (기수 공지는 항상 비공개)
@@ -360,7 +367,8 @@ export async function assignment({ body }: AuthedCtx) {
   const title = str(body.title, 120);
   if (!title || !body.courseId) throw new HttpError(400, '과정과 과제 제목을 입력해 주세요.');
   const due = str(body.due, 10);
-  if (due && !/^\d{4}-\d{2}-\d{2}$/.test(due)) throw new HttpError(400, '마감일 형식을 확인해 주세요.');
+  if (due && !DAY.test(due)) throw new HttpError(400, '마감일 형식을 확인해 주세요.');
+  if (!(await first('SELECT id FROM courses WHERE id=?', str(body.courseId, 100)))) throw new HttpError(404, '과정을 찾을 수 없습니다.');
   await run(
     `INSERT INTO assignments (id,course_id,lesson_id,title,description,due,position,published,created) VALUES (?,?,?,?,?,?,?,?,?)
      ON CONFLICT(id) DO UPDATE SET course_id=excluded.course_id,lesson_id=excluded.lesson_id,title=excluded.title,description=excluded.description,due=excluded.due,position=excluded.position,published=excluded.published,
@@ -445,12 +453,12 @@ export async function path({ body }: AuthedCtx) {
   const title = str(body.title, 120);
   if (!title) throw new HttpError(400, '경로 이름을 입력해 주세요.');
   let courses: string[] = [];
-  try { courses = (typeof body.courses === 'string' ? JSON.parse(body.courses) : body.courses || []).map(String); } catch { throw new HttpError(400, '과정 목록을 확인해 주세요.'); }
+  try { const raw = typeof body.courses === 'string' ? JSON.parse(body.courses) : body.courses || []; if (!Array.isArray(raw)) throw 0; courses = Array.from(new Set(raw.map(String))); } catch { throw new HttpError(400, '과정 목록을 확인해 주세요.'); }
   const valid = await all<{ id: string }>('SELECT id FROM courses');
   courses = courses.filter((c) => valid.some((v) => v.id === c));
   if (!courses.length) throw new HttpError(400, '과정을 1개 이상 선택해 주세요.');
   await run('INSERT INTO paths (id,title,description,courses,position,published,created) VALUES (?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,description=excluded.description,courses=excluded.courses,position=excluded.position,published=excluded.published',
-    body.id || uid(), title, str(body.description, 2000), JSON.stringify(courses), num(body.position, 1) || 1, bool(body.published), now());
+    body.id ? str(body.id, 100) : uid(), title, str(body.description, 2000), JSON.stringify(courses), num(body.position, 1) || 1, bool(body.published), now());
   return out({ ok: true });
 }
 export async function pathDelete({ body }: AuthedCtx) {
@@ -468,12 +476,16 @@ export async function event({ body, user }: AuthedCtx) {
   const replay = str(body.replay, 500);
   if (replay && !/^https:\/\//.test(replay)) throw new HttpError(400, '다시보기 링크는 https:// 로 시작해야 합니다.');
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(starts)) throw new HttpError(400, '시작 일시 형식을 확인해 주세요.');
+  const ends = str(body.ends, 30);
+  if (ends && !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(ends)) throw new HttpError(400, '종료 일시 형식을 확인해 주세요.');
+  if (ends && ends < starts) throw new HttpError(400, '종료 일시는 시작 일시 이후로 설정해 주세요.');
+  if (cohortId && !(await first('SELECT id FROM cohorts WHERE id=?', cohortId))) throw new HttpError(404, '기수를 찾을 수 없습니다.');
   const id = body.id ? str(body.id, 100) : uid();
   const isNew = !body.id;
   const prev = isNew ? null : await first<{ replay: string }>('SELECT replay FROM events WHERE id=?', id);
   // 시작 시각이 바뀌면 자동 시작 알림을 다시 보낼 수 있게 초기화
   await run('INSERT INTO events (id,title,description,starts,ends,link,location,cohort_id,capacity,created_by,created,replay) VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,description=excluded.description,starts=excluded.starts,ends=excluded.ends,link=excluded.link,location=excluded.location,cohort_id=excluded.cohort_id,capacity=excluded.capacity,replay=excluded.replay,reminded=CASE WHEN events.starts!=excluded.starts THEN 0 ELSE events.reminded END',
-    id, title, str(body.description, 5000), starts, str(body.ends, 30), link, str(body.location, 200), cohortId, Math.max(0, num(body.capacity, 0)), user.id, now(), replay);
+    id, title, str(body.description, 5000), starts, ends, link, str(body.location, 200), cohortId, Math.max(0, Math.floor(num(body.capacity, 0))), user.id, now(), replay);
   // 다시보기 링크가 새로 등록되면 참석 신청자에게 알림
   if (replay && !prev?.replay) {
     const going = await all<{ user_id: string }>('SELECT user_id FROM event_rsvps WHERE event_id=?', id);
@@ -504,7 +516,7 @@ export async function eventRemind({ body }: AuthedCtx) {
 export async function faq({ body }: AuthedCtx) {
   const q = str(body.question, 300), a = str(body.answer, 3000);
   if (!q || !a) throw new HttpError(400, '질문과 답변을 입력해 주세요.');
-  await run('INSERT INTO faqs (id,question,answer,position,published) VALUES (?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET question=excluded.question,answer=excluded.answer,position=excluded.position,published=excluded.published', body.id || uid(), q, a, num(body.position, 1) || 1, body.published === undefined ? 1 : bool(body.published));
+  await run('INSERT INTO faqs (id,question,answer,position,published) VALUES (?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET question=excluded.question,answer=excluded.answer,position=excluded.position,published=excluded.published', body.id ? str(body.id, 100) : uid(), q, a, num(body.position, 1) || 1, body.published === undefined ? 1 : bool(body.published));
   return out({ ok: true });
 }
 export async function faqDelete({ body }: AuthedCtx) {
@@ -541,7 +553,7 @@ export async function inviteBulk({ req, body, settings, user }: AuthedCtx) {
   // 비밀번호 설정 링크 발급 + (메일 설정이 있으면) 초대 메일
   const created = results.filter((r: any) => r.ok) as any[];
   const mail = mailReady(settings) && body.sendMail !== false;
-  const site = settings.site_name || '셀러브릭스 캠퍼스', origin = siteUrl(req);
+  const site = settings.site_name || '셀러브릭스 캠퍼스', origin = canonicalOrigin(req, settings);
   const mails: { to: string; subject: string; text: string }[] = [];
   for (const r of created) {
     const token = await inviteToken(r.id, mail ? 'invite_mail' : 'invite');
@@ -614,6 +626,10 @@ export async function exportContent() {
   const [courses, lessons, assignments, faqs, paths] = await Promise.all([all('SELECT * FROM courses ORDER BY position'), all('SELECT * FROM lessons ORDER BY course_id, position'), all('SELECT * FROM assignments ORDER BY position'), all('SELECT * FROM faqs ORDER BY position'), all('SELECT * FROM paths ORDER BY position')]);
   return { version: 1, exported: now(), courses, lessons, assignments, faqs, paths };
 }
+/** 가져오기 데이터의 학습 경로 과정 목록 — 배열(또는 배열 JSON 문자열)만 인정 */
+function pathCourses(raw: unknown): string[] {
+  try { const v = typeof raw === 'string' ? JSON.parse(raw) : raw; return Array.isArray(v) ? v.map((x) => str(x, 100)).filter(Boolean) : []; } catch { return []; }
+}
 export async function importContent({ body, user }: AuthedCtx) {
   let data: any;
   try { data = typeof body.data === 'string' ? JSON.parse(body.data) : body.data; if (!data || !Array.isArray(data.courses)) throw 0; } catch { throw new HttpError(400, '내보내기 JSON 형식을 확인해 주세요.'); }
@@ -624,12 +640,13 @@ export async function importContent({ body, user }: AuthedCtx) {
     if (!known.has(String(l.course_id))) throw new HttpError(400, `강의 ${i + 1}번(${str(l.title, 40)})의 과정(${str(l.course_id, 40)})을 찾을 수 없습니다.`);
     if (!VIDEO_URL(str(l.video, 1000))) throw new HttpError(400, `강의 ${i + 1}번의 영상 주소는 https:// 로 시작해야 합니다.`);
     try { l.questions = JSON.stringify(parseQuestions(l.questions)); } catch { throw new HttpError(400, `강의 ${i + 1}번(${str(l.title, 40)})의 확인 문제 형식을 확인해 주세요.`); }
+    try { l.chapters = JSON.stringify(parseChapters(l.chapters, Math.max(1, num(l.duration, 600)))); } catch { throw new HttpError(400, `강의 ${i + 1}번(${str(l.title, 40)})의 챕터 형식을 확인해 주세요.`); }
   });
-  for (const c of data.courses.slice(0, 200)) sts.push(stmt('INSERT INTO courses (id,title,description,category,image,position,published,level,objectives,instructor) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,description=excluded.description,category=excluded.category,image=excluded.image,position=excluded.position,published=excluded.published,level=excluded.level,objectives=excluded.objectives,instructor=excluded.instructor', String(c.id || uid()), str(c.title, 120), str(c.description, 2000), str(c.category, 30) || '입문', num(c.image, 1) || 1, num(c.position, 1) || 1, bool(c.published ?? 1), str(c.level, 10) || '입문', str(c.objectives, 2000), str(c.instructor, 60)));
-  for (const l of (data.lessons || []).slice(0, 1000)) sts.push(stmt('INSERT INTO lessons (id,course_id,title,summary,duration,position,video,questions,resource,section,chapters,objectives,transcript,preview) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET course_id=excluded.course_id,title=excluded.title,summary=excluded.summary,duration=excluded.duration,position=excluded.position,video=excluded.video,questions=excluded.questions,resource=excluded.resource,section=excluded.section,chapters=excluded.chapters,objectives=excluded.objectives,transcript=excluded.transcript,preview=excluded.preview', String(l.id || uid()), String(l.course_id), str(l.title, 120), str(l.summary, 2000), Math.max(1, num(l.duration, 600)), num(l.position, 1) || 1, str(l.video, 1000), typeof l.questions === 'string' ? l.questions : JSON.stringify(l.questions || []), str(l.resource, 20000), str(l.section, 60), typeof l.chapters === 'string' ? l.chapters : JSON.stringify(l.chapters || []), str(l.objectives, 2000), str(l.transcript, 50000), bool(l.preview)));
-  for (const a of (data.assignments || []).slice(0, 300)) sts.push(stmt('INSERT INTO assignments (id,course_id,lesson_id,title,description,due,position,published,created) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET course_id=excluded.course_id,lesson_id=excluded.lesson_id,title=excluded.title,description=excluded.description,due=excluded.due,position=excluded.position,published=excluded.published', String(a.id || uid()), String(a.course_id), a.lesson_id || null, str(a.title, 120), str(a.description, 10000), str(a.due, 10), num(a.position, 1) || 1, bool(a.published ?? 1), a.created || now()));
-  for (const f of (data.faqs || []).slice(0, 200)) sts.push(stmt('INSERT INTO faqs (id,question,answer,position,published) VALUES (?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET question=excluded.question,answer=excluded.answer,position=excluded.position,published=excluded.published', String(f.id || uid()), str(f.question, 300), str(f.answer, 3000), num(f.position, 1) || 1, bool(f.published ?? 1)));
-  for (const p of (data.paths || []).slice(0, 100)) sts.push(stmt('INSERT INTO paths (id,title,description,courses,position,published,created) VALUES (?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,description=excluded.description,courses=excluded.courses,position=excluded.position,published=excluded.published', String(p.id || uid()), str(p.title, 120), str(p.description, 2000), typeof p.courses === 'string' ? p.courses : JSON.stringify(p.courses || []), num(p.position, 1) || 1, bool(p.published ?? 1), p.created || now()));
+  for (const c of data.courses.slice(0, 200)) sts.push(stmt('INSERT INTO courses (id,title,description,category,image,position,published,level,objectives,instructor) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,description=excluded.description,category=excluded.category,image=excluded.image,position=excluded.position,published=excluded.published,level=excluded.level,objectives=excluded.objectives,instructor=excluded.instructor', str(c.id, 100) || uid(), str(c.title, 120), str(c.description, 2000), str(c.category, 30) || '입문', num(c.image, 1) || 1, num(c.position, 1) || 1, bool(c.published ?? 1), str(c.level, 10) || '입문', str(c.objectives, 2000), str(c.instructor, 60)));
+  for (const l of (data.lessons || []).slice(0, 1000)) sts.push(stmt('INSERT INTO lessons (id,course_id,title,summary,duration,position,video,questions,resource,section,chapters,objectives,transcript,preview) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET course_id=excluded.course_id,title=excluded.title,summary=excluded.summary,duration=excluded.duration,position=excluded.position,video=excluded.video,questions=excluded.questions,resource=excluded.resource,section=excluded.section,chapters=excluded.chapters,objectives=excluded.objectives,transcript=excluded.transcript,preview=excluded.preview', str(l.id, 100) || uid(), str(l.course_id, 100), str(l.title, 120), str(l.summary, 2000), Math.max(1, num(l.duration, 600)), num(l.position, 1) || 1, str(l.video, 1000), String(l.questions), str(l.resource, 20000), str(l.section, 60), String(l.chapters), str(l.objectives, 2000), str(l.transcript, 50000), bool(l.preview)));
+  for (const a of (data.assignments || []).slice(0, 300)) sts.push(stmt('INSERT INTO assignments (id,course_id,lesson_id,title,description,due,position,published,created) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET course_id=excluded.course_id,lesson_id=excluded.lesson_id,title=excluded.title,description=excluded.description,due=excluded.due,position=excluded.position,published=excluded.published', str(a.id, 100) || uid(), str(a.course_id, 100), a.lesson_id ? str(a.lesson_id, 100) : null, str(a.title, 120), str(a.description, 10000), DAY.test(str(a.due, 10)) ? str(a.due, 10) : '', num(a.position, 1) || 1, bool(a.published ?? 1), str(a.created, 40) || now()));
+  for (const f of (data.faqs || []).slice(0, 200)) sts.push(stmt('INSERT INTO faqs (id,question,answer,position,published) VALUES (?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET question=excluded.question,answer=excluded.answer,position=excluded.position,published=excluded.published', str(f.id, 100) || uid(), str(f.question, 300), str(f.answer, 3000), num(f.position, 1) || 1, bool(f.published ?? 1)));
+  for (const p of (data.paths || []).slice(0, 100)) sts.push(stmt('INSERT INTO paths (id,title,description,courses,position,published,created) VALUES (?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,description=excluded.description,courses=excluded.courses,position=excluded.position,published=excluded.published', str(p.id, 100) || uid(), str(p.title, 120), str(p.description, 2000), JSON.stringify(pathCourses(p.courses)), num(p.position, 1) || 1, bool(p.published ?? 1), str(p.created, 40) || now()));
   for (let i = 0; i < sts.length; i += 60) await batch(sts.slice(i, i + 60));
   await logActivity(user.id, 'content_import', `${sts.length}건`);
   return out({ ok: true, count: sts.length });

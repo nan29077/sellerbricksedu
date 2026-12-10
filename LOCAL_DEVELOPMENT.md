@@ -58,5 +58,12 @@ node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1
 - **메일**: Resend 키·발신 주소를 넣으면 비밀번호 재설정, 가입 이메일 인증, 초대 메일, 주요 알림 메일이 발송됩니다. 교육생은 알림 화면에서 종류별로 끌 수 있습니다.
 - **비밀 값을 환경 변수로**: `wrangler secret put KAKAO_SECRET` 처럼 `KAKAO_CLIENT`·`KAKAO_SECRET`·`NAVER_CLIENT`·`NAVER_SECRET`·`RESEND_KEY`·`MAIL_FROM`·`OPENAI_API_KEY` 를 등록하면 DB 값보다 우선합니다.
 - **관리자 2단계 인증**: 계정 설정 › 2단계 인증. 인증 앱을 잃어버리면 다른 최고 관리자가 교육생 관리에서 초기화합니다.
-- **점검**: `corepack pnpm start` 후 `node scripts/smoke-test.mjs`(API 110여 항목). 브라우저 시나리오는 `scripts/ui-sim.mjs`(Playwright 필요: 프로젝트 밖 폴더에서 `npm i playwright` 후 실행).
+- **점검**: `corepack pnpm start` 후 `node scripts/smoke-test.mjs`(API 136항목). 브라우저 시나리오는 `scripts/ui-sim.mjs`(Playwright 필요: 프로젝트 밖 폴더에서 `npm i playwright` 후 실행).
 - 새 패키지(hls.js, qrcode)가 추가되었습니다. `시작.bat` 은 빠진 패키지를 자동으로 설치합니다.
+
+## v5 점검 메모 (2026-12)
+
+- **메일 속 링크 주소**: 비밀번호 재설정·이메일 인증·초대 링크와 사이트맵은 `연동 설정 › 사이트 주소`에 저장된 주소만 사용합니다. 비워 두면 실제 최고 관리자가 접속한 주소가 한 번 자동 기록됩니다(요청 헤더를 조작해 링크를 다른 사이트로 바꾸는 공격 방지). 자체 도메인으로 옮기면 이 값을 새 주소로 바꿔 주세요.
+- **체험 관리자**: 활동 로그·알림에 남은 회원 이메일도 가려서 보여주고, 가입 신청·질문 등 운영진 알림은 체험 계정에 쌓이지 않습니다.
+- **운영 관리자(manager)**: 교육 운영(과정·강의·과제·공지·일정·질문·교육생 승인/기수/초대)은 가능, 삭제류·역할 변경·재설정 링크·연동 설정·콘텐츠 내보내기/가져오기는 최고 관리자 전용입니다. `scripts/smoke-test.mjs` 가 이 경계를 점검합니다(API 136항목).
+- **보안 헤더**: HSTS 추가. 강의 자료(영상·자막 외 파일)는 항상 내려받기로 전달됩니다.

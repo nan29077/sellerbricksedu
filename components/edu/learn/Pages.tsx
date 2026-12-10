@@ -72,7 +72,7 @@ export function AchievementsPage() {
   if (!data) return null;
   const st = streak(data.learningDays), week = thisWeek(data.learningDays);
   const uid = data.user?.id;
-  const list = badges(progress, data.learningDays, data.certificates.length, data.notes.length, data.messages.filter((m) => m.user_id === uid).length, { passed: data.submissions.filter((s) => s.status === 'passed').length, posts: data.posts.filter((p) => p.user_id === uid).length, events: data.events.filter((e) => e.mine).length });
+  const list = badges(progress, data.learningDays, data.certificates.length, data.notes.length, data.messages.filter((m) => m.user_id === uid).length, { passed: data.submissions.filter((s) => s.user_id === uid && s.status === 'passed').length, posts: data.posts.filter((p) => p.user_id === uid).length, events: data.events.filter((e) => e.mine).length });
   const totalSeconds = data.learningDays.reduce((s, d) => s + d.seconds, 0);
   const best = Math.max(0, ...data.learningDays.map((d) => d.seconds));
   const quizAvg = (() => { const s = progress.filter((p) => p.best_score != null); return s.length ? Math.round(s.reduce((a, p) => a + (p.best_score || 0), 0) / s.length) : 0; })();
@@ -149,7 +149,7 @@ export function CertificatesPage() {
           <span>CERTIFICATE OF COMPLETION</span>
           <h1>교육 수료증</h1>
           <h2>{user.name}</h2>
-          <p>위 교육생은 셀러브릭스 캠퍼스의<br /><b>{c.course_title}</b> 과정을 성실히 이수하였음을 확인합니다.</p>
+          <p>위 교육생은 {data.settings.site_name || '셀러브릭스 캠퍼스'}의<br /><b>{c.course_title}</b> 과정을 성실히 이수하였음을 확인합니다.</p>
           <p className="cert-date">{fmtDate(c.issued)}<br /><b>{signer}</b></p>
           <small>검증 번호 · {c.id} · {typeof location !== 'undefined' ? location.origin : ''}/verify/{c.id}</small>
           <div className="cert-actions no-print">
@@ -264,18 +264,20 @@ export function NoticesPage() {
 }
 
 export function AssignmentsPage() {
-  const { data, courses, lessons, perform, busy, go } = useEdu();
+  const { data, courses, lessons, perform, busy, go, user } = useEdu();
   const [draft, setDraft] = useState<{ id: string; body: string; link: string } | null>(null);
   const [tab, setTab] = useState<'all' | 'todo' | 'submitted' | 'revise' | 'passed'>('all');
   if (!data) return null;
-  const sub = (id: string) => data.submissions.find((s) => s.assignment_id === id);
+  // 운영진 계정은 전체 제출물을 함께 받으므로 내 제출물만 골라서 본다
+  const mine = data.submissions.filter((s) => s.user_id === user?.id);
+  const sub = (id: string) => mine.find((s) => s.assignment_id === id);
   const stateOf = (id: string) => sub(id)?.status || 'todo';
   const count = (k: string) => data.assignments.filter((a) => stateOf(a.id) === k).length;
   const list = data.assignments.filter((a) => tab === 'all' || stateOf(a.id) === tab).sort((a, b) => { const order = { revise: 0, todo: 1, submitted: 2, passed: 3 } as Record<string, number>; return order[stateOf(a.id)] - order[stateOf(b.id)] || (a.due || '9999').localeCompare(b.due || '9999'); });
   const tone = { submitted: 'warn', passed: 'good', revise: 'bad' } as const;
   const label = { submitted: '검토 중', passed: '통과', revise: '보완 요청' };
   const total = data.assignments.length, passed = count('passed');
-  const scored = data.submissions.filter((s) => s.score != null);
+  const scored = mine.filter((s) => s.score != null);
   return (
     <>
       <PageHead title="실습 과제" sub="배운 내용을 과제로 정리해 제출하면 관리자가 피드백을 드려요." />

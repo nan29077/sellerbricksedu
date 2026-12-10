@@ -13,6 +13,13 @@ const parseJson = (s: string, fallback: any) => {
     return fallback;
   }
 };
+/** JSON 배열 컬럼 — 형식이 깨졌거나 배열이 아니면 빈 배열(화면·응답 전체가 멈추지 않게) */
+const parseList = (s: string | null | undefined): any[] => {
+  const v = parseJson(s || '[]', []);
+  return Array.isArray(v) ? v : [];
+};
+/** 본문 속 이메일 주소 가리기 (체험 관리자용) */
+const maskEmails = (text: string) => String(text || '').replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, (m) => mask(m));
 
 /** 클라이언트가 한 번에 받는 전체 상태. 역할별로 노출 범위를 다르게 한다. */
 export async function buildPayload(user: SessionUser | null) {
@@ -34,9 +41,9 @@ export async function buildPayload(user: SessionUser | null) {
       : 'SELECT lessons.* FROM lessons JOIN courses ON courses.id=lessons.course_id WHERE courses.published=1 ORDER BY lessons.position',
   );
   const lessons = rawLessons.map((l: any) => {
-    const base = { ...l, questions: parseJson(l.questions, []).map(({ answer: _a, explanation: _e, ...q }: any) => q), chapters: parseJson(l.chapters || '[]', []) };
-    // 비로그인: 미리보기 강의가 아니면 본문(영상·대본·자료)은 내려보내지 않는다
-    if (!user && !l.preview) return { ...base, video: l.video ? 'locked' : '', transcript: '', resource: '', chapters: [], captions: '' };
+    const base = { ...l, questions: parseList(l.questions).filter((q) => q && typeof q === 'object').map(({ answer: _a, explanation: _e, ...q }: any) => ({ ...q, options: Array.isArray(q.options) ? q.options : [] })), chapters: parseList(l.chapters).filter((c) => c && typeof c === 'object') };
+    // 비로그인: 미리보기 강의가 아니면 본문(영상·대본·자료·확인 문제 내용)은 내려보내지 않는다 (문항 수만 유지)
+    if (!user && !l.preview) return { ...base, video: l.video ? 'locked' : '', transcript: '', resource: '', chapters: [], captions: '', questions: base.questions.map(() => ({ question: '', options: [] })) };
     return base;
   });
   const ratings = await all<{ course_id: string; avg: number; count: number }>('SELECT course_id, AVG(rating) AS avg, COUNT(*) AS count FROM reviews GROUP BY course_id');
@@ -67,7 +74,7 @@ export async function buildPayload(user: SessionUser | null) {
   const cohorts = await all('SELECT * FROM cohorts ORDER BY starts DESC, name');
 
   const faqs = await all('SELECT * FROM faqs WHERE published=1 ORDER BY position');
-  const paths = (await all(admin ? 'SELECT * FROM paths ORDER BY position' : 'SELECT * FROM paths WHERE published=1 ORDER BY position')).map((p: any) => ({ ...p, courses: parseJson(p.courses, []) }));
+  const paths = (await all(admin ? 'SELECT * FROM paths ORDER BY position' : 'SELECT * FROM paths WHERE published=1 ORDER BY position')).map((p: any) => ({ ...p, courses: parseList(p.courses).map(String) }));
   const lessonFiles = user ? await all(admin ? 'SELECT id,lesson_id,name,size,type,created FROM lesson_files ORDER BY created' : 'SELECT lesson_files.id,lesson_files.lesson_id,lesson_files.name,lesson_files.size,lesson_files.type,lesson_files.created FROM lesson_files JOIN lessons ON lessons.id=lesson_files.lesson_id JOIN courses ON courses.id=lessons.course_id WHERE courses.published=1 ORDER BY lesson_files.created') : [];
   const base: any = { stamp, user, settings, oauth, courses: coursesOut, lessons, reviews, announcements, cohorts, faqs, paths, lessonFiles };
   if (!user) return { ...base, progress: [], messages: [], memberships: [], channels: [], visits: [], notifications: [], notes: [], learningDays: [], certificates: [], assignments: [], submissions: [], events: [], posts: [] };
@@ -148,7 +155,7 @@ export async function buildPayload(user: SessionUser | null) {
       all('SELECT id,questions FROM lessons'),
       all('SELECT activity_log.*, users.name FROM activity_log JOIN users ON users.id=activity_log.user_id ORDER BY activity_log.created DESC LIMIT 400'),
       all(`SELECT day, COUNT(DISTINCT user_id) AS learners, SUM(seconds) AS seconds, SUM(completed) AS completed FROM learning_days WHERE day>=? GROUP BY day ORDER BY day`, kstDay(new Date(Date.now() - 29 * 86400000))),
-      superAdmin ? all('SELECT password_resets.token, password_resets.user_id, password_resets.expires, users.name FROM password_resets JOIN users ON users.id=password_resets.user_id WHERE expires>? ORDER BY password_resets.created DESC', Date.now()) : Promise.resolve([]),
+      superAdmin ? all('SELECT password_resets.token, password_resets.user_id, password_resets.expires, password_resets.kind, users.name FROM password_resets JOIN users ON users.id=password_resets.user_id WHERE expires>? ORDER BY password_resets.created DESC', Date.now()) : Promise.resolve([]),
       all('SELECT provider, user_id FROM oauth_accounts'),
       all('SELECT certificates.*, users.name, COALESCE(courses.title, certificates.course_title) AS course_title FROM certificates JOIN users ON users.id=certificates.user_id LEFT JOIN courses ON courses.id=certificates.course_id ORDER BY issued DESC LIMIT 200'),
     ]);
@@ -159,8 +166,8 @@ export async function buildPayload(user: SessionUser | null) {
     const quizStats: Record<string, { attempts: number; passed: number; avg: number; perQuestion: { correct: number; total: number }[] }> = {};
     for (const a of attempts) {
       const qdef = questions.find((l: any) => l.id === a.lesson_id);
-      const answersArr = parseJson(a.answers, []);
-      const qs = parseJson(qdef?.questions || '[]', []);
+      const answersArr = parseList(a.answers);
+      const qs = parseList(qdef?.questions);
       const st = (quizStats[a.lesson_id] ||= { attempts: 0, passed: 0, avg: 0, perQuestion: qs.map(() => ({ correct: 0, total: 0 })) });
       st.attempts++; st.passed += a.passed ? 1 : 0; st.avg += a.score;
       qs.forEach((q: any, i: number) => { if (!st.perQuestion[i]) st.perQuestion[i] = { correct: 0, total: 0 }; st.perQuestion[i].total++; if (answersArr[i] === q.answer) st.perQuestion[i].correct++; });
@@ -174,13 +181,16 @@ export async function buildPayload(user: SessionUser | null) {
       for (const s of result.submissions as any[]) if (s.email) s.email = mask(s.email);
       for (const m of result.messages as any[]) if (m.email) m.email = mask(m.email);
       for (const r of rsvps as any[]) r.email = mask(r.email);
+      // 활동 로그·알림 본문에 남은 이메일(초대·가입 신청 등)도 가린다
+      for (const a of activity as any[]) a.detail = maskEmails(a.detail);
+      for (const n of result.notifications as any[]) { n.title = maskEmails(n.title); n.body = maskEmails(n.body); }
     }
     Object.assign(result, {
       demo,
       needsAdmin,
       users,
       allProgress,
-      questions: questions.map((l: any) => ({ ...l, questions: parseJson(l.questions, []) })),
+      questions: questions.map((l: any) => ({ ...l, questions: parseList(l.questions) })),
       activity,
       daily,
       resets,
