@@ -68,7 +68,7 @@ export function AdminLessons() {
   return (
     <>
       <PageHead title="영상·퀴즈 관리" sub="강의 영상, 챕터, 학습 자료와 확인 문제를 과정별로 관리하세요. 강의를 끌어 순서를 바꿀 수 있어요."
-        action={<div className="head-actions"><Button small secondary onClick={() => openModal('import', { course_id: courseId !== 'all' ? courseId : courses[0]?.id, items: '' })}><Upload size={15} /> 일괄 등록</Button><Button small onClick={() => openModal('lesson', blankLesson(courseId !== 'all' ? courseId : undefined))}><Plus size={17} /> 강의 등록</Button></div>} />
+        action={<div className="head-actions"><Button small secondary disabled={!courses.length} onClick={() => openModal('import', { course_id: courseId !== 'all' ? courseId : courses[0]?.id, items: '' })}><Upload size={15} /> 일괄 등록</Button><Button small disabled={!courses.length} title={courses.length ? undefined : '먼저 교육 과정을 등록해 주세요'} onClick={() => openModal('lesson', blankLesson(courseId !== 'all' ? courseId : undefined))}><Plus size={17} /> 강의 등록</Button></div>} />
       <div className="filter-row">
         <Tabs items={CATEGORIES} value={category} onChange={setCategory} />
         <div className="search"><Search size={17} /><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="강의 제목 검색" aria-label="영상 검색" /></div>
@@ -89,7 +89,7 @@ function CourseLessonList({ courseId, search, onlyMissing }: { courseId: string;
   const c = courses.find((x) => x.id === courseId)!;
   const items = ls(courseId);
   const dnd = useDragSort(items.map((l) => l.id), (ids) => perform('reorder', { table: 'lessons', ids }, '강의 순서를 저장했습니다.'));
-  const shown = dnd.list.map((id) => items.find((l) => l.id === id)!).filter((l) => l && l.title.includes(search) && (!onlyMissing || !l.video));
+  const shown = dnd.list.map((id) => items.find((l) => l.id === id)!).filter((l) => l && l.title.toLowerCase().includes(search.trim().toLowerCase()) && (!onlyMissing || !l.video));
   if (!shown.length && (search || onlyMissing)) return null;
   const withAnswers = (l: any) => ({ ...l, chapters: JSON.stringify(l.chapters || [], null, 2), questions: JSON.stringify(data?.questions?.find((q) => q.id === l.id)?.questions || [], null, 2) });
   return (

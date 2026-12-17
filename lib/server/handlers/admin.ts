@@ -32,6 +32,8 @@ function inviteMail(site: string, origin: string, name: string, token: string) {
 import { CATEGORY_META, LEVELS } from '../../constants';
 const CATEGORIES = CATEGORY_META.map((c) => c.name);
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
+/** 과정 대표 이미지 번호 — 준비된 배너(1~3)만 */
+const bannerIndex = (v: unknown) => Math.min(3, Math.max(1, Math.round(num(v, 1)) || 1));
 
 // ───────── 기수 ─────────
 export async function cohort({ body }: AuthedCtx) {
@@ -174,7 +176,7 @@ export async function course({ body }: AuthedCtx) {
   await run(
     `INSERT INTO courses (id,title,description,category,image,position,published,level,objectives,instructor,sequential,require_assignments) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
      ON CONFLICT(id) DO UPDATE SET title=excluded.title,description=excluded.description,category=excluded.category,image=excluded.image,position=excluded.position,published=excluded.published,level=excluded.level,objectives=excluded.objectives,instructor=excluded.instructor,sequential=excluded.sequential,require_assignments=excluded.require_assignments`,
-    id, title, str(body.description, 2000), CATEGORIES.includes(body.category) ? body.category : '입문', num(body.image, 1) || 1, num(body.position, 1) || 1, bool(body.published), LEVELS.includes(body.level) ? body.level : '입문', str(body.objectives, 2000), str(body.instructor, 60), bool(body.sequential), bool(body.require_assignments),
+    id, title, str(body.description, 2000), CATEGORIES.includes(body.category) ? body.category : '입문', bannerIndex(body.image), num(body.position, 1) || 1, bool(body.published), LEVELS.includes(body.level) ? body.level : '입문', str(body.objectives, 2000), str(body.instructor, 60), bool(body.sequential), bool(body.require_assignments),
   );
   // 수료 조건을 완화한 경우 이미 조건을 채운 교육생에게 수료증 발급
   if (body.id) await reconcileCertificates(id);
@@ -228,13 +230,15 @@ export async function reorder({ body }: AuthedCtx) {
 }
 
 // ───────── 강의 ─────────
+/** 확인 문제 검증 — 빈 배열이면 '문제 없는 강의'(영상은 기준 시청률, 읽기 강의는 완료 버튼으로 완료) */
 function parseQuestions(raw: unknown) {
   let qs: any;
   try {
-    qs = typeof raw === 'string' ? JSON.parse(raw) : raw;
-    if (!Array.isArray(qs) || !qs.length || qs.some((q: any) => !q.question || !Array.isArray(q.options) || q.options.length < 2 || !Number.isInteger(q.answer) || q.answer < 0 || q.answer >= q.options.length)) throw 0;
+    qs = typeof raw === 'string' ? JSON.parse(raw || '[]') : raw ?? [];
+    const filled = (v: unknown) => typeof v === 'string' ? v.trim() !== '' : typeof v === 'number';
+    if (!Array.isArray(qs) || qs.length > 50 || qs.some((q: any) => !q || typeof q !== 'object' || !filled(q.question) || !Array.isArray(q.options) || q.options.length < 2 || q.options.length > 10 || !q.options.every(filled) || !Number.isInteger(q.answer) || q.answer < 0 || q.answer >= q.options.length)) throw 0;
   } catch {
-    throw new HttpError(400, '확인 문제와 정답을 확인해 주세요. 문제마다 보기 2개 이상과 정답이 필요합니다.');
+    throw new HttpError(400, '확인 문제와 정답을 확인해 주세요. 문제마다 내용, 빈칸 없는 보기 2~10개와 정답이 필요합니다(최대 50문항, 문제가 없으면 []).');
   }
   return qs.map((q: any) => ({ question: str(q.question, 500), options: q.options.map((o: any) => str(o, 300)), answer: q.answer, explanation: str(q.explanation, 1000) }));
 }
@@ -642,7 +646,7 @@ export async function importContent({ body, user }: AuthedCtx) {
     try { l.questions = JSON.stringify(parseQuestions(l.questions)); } catch { throw new HttpError(400, `강의 ${i + 1}번(${str(l.title, 40)})의 확인 문제 형식을 확인해 주세요.`); }
     try { l.chapters = JSON.stringify(parseChapters(l.chapters, Math.max(1, num(l.duration, 600)))); } catch { throw new HttpError(400, `강의 ${i + 1}번(${str(l.title, 40)})의 챕터 형식을 확인해 주세요.`); }
   });
-  for (const c of data.courses.slice(0, 200)) sts.push(stmt('INSERT INTO courses (id,title,description,category,image,position,published,level,objectives,instructor) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,description=excluded.description,category=excluded.category,image=excluded.image,position=excluded.position,published=excluded.published,level=excluded.level,objectives=excluded.objectives,instructor=excluded.instructor', str(c.id, 100) || uid(), str(c.title, 120), str(c.description, 2000), str(c.category, 30) || '입문', num(c.image, 1) || 1, num(c.position, 1) || 1, bool(c.published ?? 1), str(c.level, 10) || '입문', str(c.objectives, 2000), str(c.instructor, 60)));
+  for (const c of data.courses.slice(0, 200)) sts.push(stmt('INSERT INTO courses (id,title,description,category,image,position,published,level,objectives,instructor) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,description=excluded.description,category=excluded.category,image=excluded.image,position=excluded.position,published=excluded.published,level=excluded.level,objectives=excluded.objectives,instructor=excluded.instructor', str(c.id, 100) || uid(), str(c.title, 120), str(c.description, 2000), CATEGORIES.includes(c.category) ? c.category : '입문', bannerIndex(c.image), num(c.position, 1) || 1, bool(c.published ?? 1), LEVELS.includes(c.level) ? c.level : '입문', str(c.objectives, 2000), str(c.instructor, 60)));
   for (const l of (data.lessons || []).slice(0, 1000)) sts.push(stmt('INSERT INTO lessons (id,course_id,title,summary,duration,position,video,questions,resource,section,chapters,objectives,transcript,preview) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET course_id=excluded.course_id,title=excluded.title,summary=excluded.summary,duration=excluded.duration,position=excluded.position,video=excluded.video,questions=excluded.questions,resource=excluded.resource,section=excluded.section,chapters=excluded.chapters,objectives=excluded.objectives,transcript=excluded.transcript,preview=excluded.preview', str(l.id, 100) || uid(), str(l.course_id, 100), str(l.title, 120), str(l.summary, 2000), Math.max(1, num(l.duration, 600)), num(l.position, 1) || 1, str(l.video, 1000), String(l.questions), str(l.resource, 20000), str(l.section, 60), String(l.chapters), str(l.objectives, 2000), str(l.transcript, 50000), bool(l.preview)));
   for (const a of (data.assignments || []).slice(0, 300)) sts.push(stmt('INSERT INTO assignments (id,course_id,lesson_id,title,description,due,position,published,created) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET course_id=excluded.course_id,lesson_id=excluded.lesson_id,title=excluded.title,description=excluded.description,due=excluded.due,position=excluded.position,published=excluded.published', str(a.id, 100) || uid(), str(a.course_id, 100), a.lesson_id ? str(a.lesson_id, 100) : null, str(a.title, 120), str(a.description, 10000), DAY.test(str(a.due, 10)) ? str(a.due, 10) : '', num(a.position, 1) || 1, bool(a.published ?? 1), str(a.created, 40) || now()));
   for (const f of (data.faqs || []).slice(0, 200)) sts.push(stmt('INSERT INTO faqs (id,question,answer,position,published) VALUES (?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET question=excluded.question,answer=excluded.answer,position=excluded.position,published=excluded.published', str(f.id, 100) || uid(), str(f.question, 300), str(f.answer, 3000), num(f.position, 1) || 1, bool(f.published ?? 1)));

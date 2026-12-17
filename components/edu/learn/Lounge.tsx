@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Plus, Search, Heart, MessageCircle, Pin, Lock, Trash2, PenLine, ChevronLeft, Shield, Send, Flame } from 'lucide-react';
 import { useEdu } from '../../../lib/edu-store';
-import { relTime } from '../../../lib/learning';
+import { relTime, matchText } from '../../../lib/learning';
 import type { Comment, Post } from '../../../lib/types';
 import { Button, CharacterAvatar, Empty, PageHead, Pill, Tabs, useLimit } from '../ui';
 
@@ -13,13 +13,13 @@ function Author({ name, role, avatar }: { name: string; role: string; avatar: nu
 }
 
 export function LoungePage() {
-  const { data, user, admin, go, openModal, act, perform, ask, patch } = useEdu();
+  const { data, user, moderator: admin, go, openModal, act, perform, ask, patch } = useEdu();
   const [category, setCategory] = useState('전체');
   const [search, setSearch] = useState('');
   const [mine, setMine] = useState(false);
   const [sort, setSort] = useState<'recent' | 'popular' | 'comments' | 'unanswered'>('recent');
   const posts = useMemo(() => {
-    const base = (data?.posts ?? []).filter((p) => (category === '전체' || p.category === category) && (!mine || p.user_id === user?.id) && (sort !== 'unanswered' || p.comments === 0) && (!search || p.title.includes(search) || p.excerpt.includes(search) || p.name.includes(search)));
+    const base = (data?.posts ?? []).filter((p) => (category === '전체' || p.category === category) && (!mine || p.user_id === user?.id) && (sort !== 'unanswered' || p.comments === 0) && matchText(search, p.title, p.excerpt, p.name));
     if (sort === 'popular') return [...base].sort((a, b) => b.likes * 2 + b.comments - (a.likes * 2 + a.comments));
     if (sort === 'comments') return [...base].sort((a, b) => b.comments - a.comments);
     return base;
@@ -62,7 +62,7 @@ export function LoungePage() {
 }
 
 export function PostPage({ id }: { id: string }) {
-  const { data, user, admin, go, perform, ask, act, openModal, busy, setToast, patch } = useEdu();
+  const { data, user, moderator: admin, go, perform, ask, act, openModal, busy, setToast, patch } = useEdu();
   const [detail, setDetail] = useState<{ post: Post & { body: string }; comments: Comment[] } | null>(null);
   const [error, setError] = useState('');
   const [text, setText] = useState('');
@@ -72,7 +72,8 @@ export function PostPage({ id }: { id: string }) {
     let alive = true;
     fetch('/api/edu?post=' + encodeURIComponent(id), { cache: 'no-store', credentials: 'same-origin' }).then(async (r) => { const j: any = await r.json(); if (!alive) return; if (!r.ok) setError(j.error); else setDetail(j); });
     return () => { alive = false; };
-  }, [id, tick]);
+    // 수정·고정·잠금·다른 사람의 댓글이 목록 동기화로 바뀌면 상세도 다시 받는다
+  }, [id, tick, listItem?.updated, listItem?.pinned, listItem?.locked, listItem?.comments]);
   if (!user) return null;
   if (error) return <Empty title={error} action={<Button small secondary onClick={() => go('/learn/lounge')}>라운지로</Button>} />;
   if (!detail) return <div className="loading inline"><div className="spinner" /></div>;

@@ -312,8 +312,9 @@ function LessonForm({ editor, set }: { editor: any; set: (k: string, v: any) => 
   const updateQ = (i: number, key: string, value: any) => set('questions', JSON.stringify(qs.map((q, j) => (j === i ? { ...q, [key]: value } : q)), null, 2));
   const updateC = (i: number, key: string, value: any) => set('chapters', JSON.stringify(chapters.map((c, j) => (j === i ? { ...c, [key]: key === 'at' ? Number(value) : value } : c)), null, 2));
   const maxMb = Number(data?.settings?.max_video_mb) || 50;
+  // 숨은 탭의 필수 입력(영상 제목)이 비어 있으면 브라우저가 저장을 막고도 아무것도 보여주지 못하므로 해당 탭을 연다
   return (
-    <>
+    <div style={{ display: 'contents' }} onInvalidCapture={() => setTab('basic')}>
       <div className="tabs small-tabs" role="tablist">
         {([['basic', '기본 정보'], ['chapters', `챕터 (${chapters.length})`], ['quiz', `확인 문제 (${qs.length})`], ['resource', '학습 자료·대본']] as const).map(([v, n]) => <button key={v} type="button" role="tab" aria-selected={tab === v} className={tab === v ? 'selected' : ''} onClick={() => setTab(v)}>{n}</button>)}
       </div>
@@ -379,7 +380,7 @@ function LessonForm({ editor, set }: { editor: any; set: (k: string, v: any) => 
         </div>
       </div>
       <div hidden={tab !== 'quiz'}>
-        <p className="muted">문제·보기·정답과 해설을 작성하세요. 정답은 라디오 버튼으로 선택합니다.</p>
+        <p className="muted">문제·보기·정답과 해설을 작성하세요. 정답은 라디오 버튼으로 선택합니다. 문제를 모두 지우면 영상 강의는 기준 시청률만 채우면, 영상이 없는 읽기 강의는 &lsquo;학습 완료하기&rsquo; 버튼으로 완료됩니다.</p>
         {qsError ? <p className="warn-text">문제 형식을 확인해 주세요.</p> : qs.map((q, i) => (
           <div className="question-editor" key={i}>
             <label>문제 {i + 1}<input value={q.question} onChange={(e) => updateQ(i, 'question', e.target.value)} /></label>
@@ -416,6 +417,6 @@ function LessonForm({ editor, set }: { editor: any; set: (k: string, v: any) => 
         </div>
         <label>강의 대본 (선택 · 교육생에게 &lsquo;대본&rsquo; 탭으로 표시)<textarea rows={8} value={editor.transcript || ''} onChange={(e) => set('transcript', e.target.value)} /></label>
       </div>
-    </>
+    </div>
   );
 }

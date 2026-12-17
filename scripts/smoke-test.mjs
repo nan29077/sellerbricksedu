@@ -489,6 +489,55 @@ check('보안 헤더(nosniff·X-Frame-Options)', r.headers.get('x-content-type-o
   for (const u of (await A.get()).json.users.filter((x) => [MGR.email, inv, `pii2-${stampNow}@test.local`].includes(x.email))) await A.call('member_delete', { id: u.id });
 }
 
+// ── v6 점검: 체험 관리자의 남의 콘텐츠 관리 차단, 문제 없는 강의, 입력 검증
+{
+  // 실제 최고 관리자가 남긴 질문·게시글·댓글
+  await A.call('question', { lessonId: 'start-1', body: 'v6 관리자 질문', isPublic: true });
+  const q6 = (await A.get()).json.messages.find((m) => m.body === 'v6 관리자 질문');
+  r = await A.call('post', { title: 'v6 관리자 글', body: '본문', category: '자유' });
+  const p6 = r.json.id;
+  await A.call('comment', { postId: p6, body: 'v6 관리자 댓글' });
+  const c6 = (await A.get('?post=' + p6)).json.comments?.[0];
+  r = await D.call('question_delete', { id: q6?.id });
+  check('체험 관리자: 남의 질문 삭제 차단', r.status === 403);
+  r = await D.call('post_delete', { id: p6 });
+  check('체험 관리자: 남의 게시글 삭제 차단', r.status === 403);
+  r = await D.call('post', { id: p6, title: '변조', body: '변조', category: '자유' });
+  check('체험 관리자: 남의 게시글 수정 차단', r.status === 403);
+  r = await D.call('comment_delete', { id: c6?.id });
+  check('체험 관리자: 남의 댓글 삭제 차단', r.status === 403);
+  r = await D.call('post_update', { id: p6, pinned: 1 });
+  check('체험 관리자: 게시글 고정 차단', r.status === 403);
+  r = await D.call('post', { title: '체험 공지', body: '본문', category: '공지' });
+  check('체험 관리자: 라운지 공지 작성 차단', r.status === 403);
+  r = await A.call('post_update', { id: 'no-such-post', pinned: 1 });
+  check('없는 게시글 고정 404', r.status === 404);
+  await A.call('question_delete', { id: q6?.id }); await A.call('post_delete', { id: p6 });
+
+  // 확인 문제가 없는 강의: 영상은 기준 시청률만 채우면, 읽기 강의는 완료 버튼으로 완료
+  r = await A.call('course', { title: 'v6 문제 없는 과정', category: '입문', level: '입문', image: 9, position: 98, published: 1 });
+  const cid = r.json.id;
+  check('과정 대표 이미지 번호를 준비된 범위로 보정', (await A.get()).json.courses.find((c) => c.id === cid)?.image === 3);
+  r = await A.call('lesson', { course_id: cid, title: 'v6 영상(문제 없음)', duration: 4, position: 1, video: 'https://example.com/v6.mp4', questions: '[]', chapters: '[]' });
+  check('문제 없는 강의 저장 허용', r.status === 200, r.json.error);
+  r = await A.call('lesson', { course_id: cid, title: 'v6 읽기(문제 없음)', duration: 60, position: 2, video: '', questions: [], chapters: [] });
+  const lessons6 = (await A.get()).json.lessons.filter((l) => l.course_id === cid);
+  const lv = lessons6.find((l) => l.video), lr = lessons6.find((l) => !l.video);
+  await S.call('progress', { lessonId: lv.id, position: 3, delta: 3 });
+  await new Promise((res) => setTimeout(res, 1200));
+  r = await S.call('progress', { lessonId: lv.id, position: 4, delta: 3 });
+  check('문제 없는 영상 강의: 기준 시청률 도달 시 완료', r.json.complete === 1, JSON.stringify(r.json));
+  r = await S.call('quiz', { lessonId: lr.id, answers: [] });
+  check('문제 없는 읽기 강의: 완료 처리', r.status === 200 && r.json.passed === true);
+  const sp = (await S.get()).json;
+  check('두 강의 모두 완료 → 수료증 발급', sp.progress.filter((p) => [lv.id, lr.id].includes(p.lesson_id) && p.complete).length === 2 && sp.certificates.some((c) => c.course_id === cid));
+  r = await A.call('lesson', { course_id: cid, title: 'v6 빈 보기', duration: 60, position: 3, questions: [{ question: '문제', options: ['가', ' '], answer: 0 }] });
+  check('빈 보기가 있는 확인 문제 400', r.status === 400);
+  r = await A.call('lesson', { course_id: cid, title: 'v6 빈 문제', duration: 60, position: 3, questions: [{ question: ' ', options: ['가', '나'], answer: 0 }] });
+  check('내용 없는 확인 문제 400', r.status === 400);
+  await A.call('course_delete', { id: cid });
+}
+
 // ── 정리
 await A.call('event_delete', { id: evId });
 await S.call('post_delete', { id: postId });

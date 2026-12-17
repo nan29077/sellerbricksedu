@@ -47,7 +47,7 @@ export function CourseDetailPage({ id }: { id: string }) {
           </div>
           {user && pc > 0 && <ProgressBar value={pc} label="나의 진도" />}
           <div className="detail-actions">
-            <Button onClick={() => go(user ? '/lesson/' + next?.id : `/login?return_to=${encodeURIComponent('/course/' + c.id)}`)}>{pc === 100 ? '다시 학습하기' : pc ? '이어서 학습하기' : '학습 시작하기'}</Button>
+            <Button disabled={!items.length} onClick={() => go(user ? '/lesson/' + next?.id : `/login?return_to=${encodeURIComponent('/course/' + c.id)}`)}>{!items.length ? '강의 준비 중' : pc === 100 ? '다시 학습하기' : pc ? '이어서 학습하기' : '학습 시작하기'}</Button>
             {!user && items.some((l) => l.preview && l.video) && <Button secondary onClick={() => go('/lesson/' + items.find((l) => l.preview && l.video)!.id)}><Eye size={16} /> 미리보기</Button>}
           </div>
           {c.instructor && <p className="small-muted">강사 · {c.instructor}</p>}

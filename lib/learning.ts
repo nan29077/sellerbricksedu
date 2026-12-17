@@ -109,3 +109,6 @@ export function downloadCsv(name: string, rows: (string | number | null | undefi
   const csv = '﻿' + rows.map((r) => r.map((v) => '"' + String(v ?? '').replace(/"/g, '""') + '"').join(',')).join('\r\n');
   downloadText(name, csv, 'text/csv;charset=utf-8');
 }
+
+/** 검색어 포함 여부 — 앞뒤 공백 무시, 영문 대소문자 무시 */
+export const matchText = (q: string, ...fields: (string | null | undefined)[]) => { const k = q.trim().toLowerCase(); return !k || fields.some((f) => (f || '').toLowerCase().includes(k)); };

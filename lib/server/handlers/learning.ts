@@ -93,7 +93,10 @@ export async function progress({ body, user, settings }: AuthedCtx) {
   const delta = Math.max(0, Math.min(num(body.delta), 15, since * 2 + 3));
   const watched = Math.min(lesson.duration, p.watched + delta);
   const ratio = watchRatio(settings), pass = passScore(settings);
-  const complete = watched >= lesson.duration * ratio && (p.score ?? -1) >= pass ? 1 : 0;
+  // 확인 문제가 없는 영상 강의는 기준 시청률만 채우면 완료
+  let noQuiz = false;
+  try { const qs = JSON.parse(lesson.questions || '[]'); noQuiz = !Array.isArray(qs) || qs.length === 0; } catch { /* 형식 오류는 퀴즈 있음으로 취급 */ }
+  const complete = watched >= lesson.duration * ratio && (noQuiz || (p.score ?? -1) >= pass) ? 1 : 0;
   await batch([
     stmt('UPDATE progress SET position=?,watched=?,updated=? WHERE user_id=? AND lesson_id=?', position, watched, now(), user.id, lesson.id),
     ...(delta > 0 ? [stmt('INSERT INTO learning_days (user_id,day,seconds,completed) VALUES (?,?,?,0) ON CONFLICT(user_id,day) DO UPDATE SET seconds=learning_days.seconds+excluded.seconds', user.id, kstDay(), delta)] : []),

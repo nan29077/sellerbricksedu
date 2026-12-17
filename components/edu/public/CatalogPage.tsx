@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react';
 import { Search, ChevronRight, Sparkles } from 'lucide-react';
 import { useEdu } from '../../../lib/edu-store';
 import { CATEGORY_META } from '../../../lib/constants';
-import { fmtLong } from '../../../lib/learning';
+import { fmtLong, matchText } from '../../../lib/learning';
 import { Empty, PageHead } from '../ui';
 import { CourseCard } from './CourseCard';
 
@@ -16,7 +16,7 @@ export function CatalogPage({ learning = false }: { learning?: boolean }) {
   const stateOf = (id: string) => { const v = pct(id); return v >= 100 ? 'done' : v > 0 ? 'progress' : 'todo'; };
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const matches = useMemo(() => courses.filter((c) => (!learning || status === 'all' || stateOf(c.id) === status) && (!q || c.title.includes(q) || c.description.includes(q) || c.category.includes(q) || ls(c.id).some((l) => l.title.includes(q) || l.section.includes(q)))), [courses, q, ls, learning, status, pct]);
+  const matches = useMemo(() => courses.filter((c) => (!learning || status === 'all' || stateOf(c.id) === status) && (matchText(q, c.title, c.description, c.category, c.instructor) || ls(c.id).some((l) => matchText(q, l.title, l.section)))), [courses, q, ls, learning, status, pct]);
   const counts = useMemo(() => Object.fromEntries(CATEGORY_META.map((m) => [m.name, matches.filter((c) => c.category === m.name).length])), [matches]);
   const groups = CATEGORY_META.map((m) => ({ ...m, items: matches.filter((c) => c.category === m.name).sort((a, b) => a.position - b.position) })).filter((g) => g.items.length);
   const shown = category === '전체' ? groups : groups.filter((g) => g.name === category);

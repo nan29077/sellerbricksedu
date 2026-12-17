@@ -191,8 +191,8 @@ export function Player({ lesson, startAt, onWatched, onEnded, onReady, nextLesso
       if (k === ' ' || k === 'k') { e.preventDefault(); en.toggle(); }
       else if (k === 'arrowleft' || k === 'j') { e.preventDefault(); const t = Math.max(0, en.time() - (k === 'j' ? 10 : 5)); lastT.current = t; en.seek(t); }
       else if (k === 'arrowright' || k === 'l') { e.preventDefault(); const t = Math.min(en.duration() || lesson.duration, en.time() + (k === 'l' ? 10 : 5)); lastT.current = t; en.seek(t); }
-      else if (k === 'arrowup' && v) { e.preventDefault(); v.volume = Math.min(1, v.volume + 0.1); }
-      else if (k === 'arrowdown' && v) { e.preventDefault(); v.volume = Math.max(0, v.volume - 0.1); }
+      // 위·아래 화살표는 페이지 스크롤에 쓰이므로 재생기 안에 포커스가 있거나 전체 화면일 때만 음량 조절
+      else if ((k === 'arrowup' || k === 'arrowdown') && v && (document.fullscreenElement || wrap.current?.contains(document.activeElement))) { e.preventDefault(); v.volume = k === 'arrowup' ? Math.min(1, v.volume + 0.1) : Math.max(0, v.volume - 0.1); }
       else if (k === 'm' && v) v.muted = !v.muted;
       else if (k === 'f') { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); else wrap.current?.requestFullscreen?.().catch(() => {}); }
       else if (k === '>' || k === '.') setSpeed((s) => SPEEDS[Math.min(SPEEDS.length - 1, SPEEDS.indexOf(s) + 1)]);
@@ -218,7 +218,7 @@ export function Player({ lesson, startAt, onWatched, onEnded, onReady, nextLesso
   }
 
   const current = lesson.chapters.filter((c) => c.at <= time).slice(-1)[0];
-  const mismatch = admin && realDuration > 0 && Math.abs(realDuration - lesson.duration) / lesson.duration > 0.1;
+  const mismatch = admin && realDuration > 0 && lesson.duration > 0 && Math.abs(realDuration - lesson.duration) / lesson.duration > 0.1;
   const externalCaptions = !!lesson.captions && /^https:\/\//.test(lesson.captions);
   return (
     <div className="player-shell">

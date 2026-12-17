@@ -81,6 +81,8 @@ export async function requireUser(req: Request) {
   return u;
 }
 export const isStaff = (role?: string | null) => role === 'admin' || role === 'manager';
+/** 다른 사람의 글·질문·댓글을 관리(삭제·수정·잠금 무시)할 수 있는지 — 공유 체험 계정은 운영진 역할이어도 불가 */
+export const canModerate = (u: { id: string; role: string }) => isStaff(u.role) && !isDemo(u);
 export async function requireStaff(req: Request) {
   const u = await requireUser(req);
   if (!isStaff(u.role)) throw new HttpError(403, '관리자 권한이 필요합니다.');
@@ -156,7 +158,7 @@ export async function clearFailures(_req: Request, email: string) {
 
 /** 사용자 단위 작성 빈도 제한(도배 방지) — 운영진은 제외 */
 export async function userLimit(user: { id: string; role: string }, bucket: string, limit: number, windowMs = WINDOW) {
-  if (isStaff(user.role)) return;
+  if (isStaff(user.role) && !isDemo(user)) return; // 체험 계정은 누구나 쓰므로 빈도 제한 적용
   const key = `${bucket}:u:${user.id}`;
   const t = Date.now();
   const r = await first<{ count: number; first: number }>('SELECT count, first FROM login_attempts WHERE key=?', key);

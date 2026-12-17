@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { Plus, Users, Search } from 'lucide-react';
 import { useEdu } from '../../../lib/edu-store';
-import { PLATFORMS, platformMark, platformName } from '../../../lib/learning';
+import { PLATFORMS, platformMark, platformName, matchText } from '../../../lib/learning';
 import { Button, CharacterAvatar, Empty, PageHead, Pill, Tabs } from '../ui';
 
 export function CommunityPage() {
@@ -17,7 +17,7 @@ export function CommunityPage() {
   const members = new Map(channels.filter((c) => c.user_id !== user.id).map((c) => [c.user_id, c]));
   const visible = Array.from(members.values()).filter((u) =>
     (cohortFilter === 'all' || u.cohort_id === cohortFilter) &&
-    (!search || u.name.includes(search) || (u.bio || '').includes(search)) &&
+    matchText(search, u.name, u.bio) &&
     (group === 'all' || (group === 'new' ? u.joined > user.created : u.joined <= user.created)) &&
     channels.some((c) => c.user_id === u.user_id && c.shared && (platform === 'all' || c.platform === platform)),
   );

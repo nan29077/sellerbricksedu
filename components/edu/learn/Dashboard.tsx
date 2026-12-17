@@ -31,6 +31,8 @@ export function Dashboard() {
   const [nowMs] = useState(() => Date.now());
   if (!user || !data) return null;
   const done = progress.filter((p) => p.complete).length;
+  // 운영진 계정은 전체 제출물을 받으므로 내 것만 센다
+  const mySubs = data.submissions.filter((s) => s.user_id === user.id);
   const last = [...progress].sort((a, b) => b.updated.localeCompare(a.updated)).find((p) => !p.complete && p.watched > 0);
   const next = lessons.find((l) => l.id === last?.lesson_id) || lessons.find((l) => !pfor(l.id).complete) || lessons[0];
   const nextCourse = courses.find((c) => c.id === next?.course_id);
@@ -38,16 +40,16 @@ export function Dashboard() {
   const week = thisWeek(data.learningDays);
   const goal = user.weekly_goal || 3;
   const cohort = data.cohorts.find((c) => c.id === data.memberships.find((m) => m.user_id === user.id)?.cohort_id);
-  const myBadges = badges(progress, data.learningDays, data.certificates.length, data.notes.length, data.messages.filter((m) => m.user_id === user.id).length, { passed: data.submissions.filter((s) => s.status === 'passed').length, posts: data.posts.filter((p) => p.user_id === user.id).length, events: data.events.filter((e) => e.mine).length });
+  const myBadges = badges(progress, data.learningDays, data.certificates.length, data.notes.length, data.messages.filter((m) => m.user_id === user.id).length, { passed: mySubs.filter((s) => s.status === 'passed').length, posts: data.posts.filter((p) => p.user_id === user.id).length, events: data.events.filter((e) => e.mine).length });
   const earned = myBadges.filter((b) => b.earned);
-  const pendingAssignments = data.assignments.filter((a) => !data.submissions.some((s) => s.assignment_id === a.id && s.status !== 'revise')).sort((a, b) => (a.due || '9999').localeCompare(b.due || '9999'));
+  const pendingAssignments = data.assignments.filter((a) => !mySubs.some((s) => s.assignment_id === a.id && s.status !== 'revise')).sort((a, b) => (a.due || '9999').localeCompare(b.due || '9999'));
   const plan = todayPlan(courses, lessons, progress, 3);
   const planMin = Math.round(plan.reduce((s, l) => s + Math.max(0, l.duration - (pfor(l.id).watched || 0)), 0) / 60);
   const wd = weekDays(data.learningDays);
   const maxMin = Math.max(30, ...wd.map((d) => d.minutes));
   const bestDay = [...wd].sort((a, b) => b.minutes - a.minutes)[0];
   const unreadNotices = data.announcements.filter((a) => !a.read).length;
-  const revise = data.submissions.filter((s) => s.status === 'revise').length;
+  const revise = mySubs.filter((s) => s.status === 'revise').length;
   const today = data.learningDays.find((d) => d.day === kstDay());
   const inProgress = courses.filter((c) => { const p = pct(c.id); return p > 0 && p < 100; });
   const recommended = courses.filter((c) => pct(c.id) === 0).slice(0, 3);

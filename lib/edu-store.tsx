@@ -21,6 +21,8 @@ interface Store {
   user: User | null;
   admin: boolean;
   superAdmin: boolean;
+  /** 남의 글·질문·댓글 관리 가능(운영진, 체험 계정 제외) */
+  moderator: boolean;
   courses: Course[];
   lessons: Lesson[];
   progress: Progress[];
@@ -241,7 +243,7 @@ export function EduProvider({ children }: { children: ReactNode }) {
 
   const value: Store = {
     path, data, error, busy, refreshing, toast, modal, editor, mobile, confirm,
-    user, admin: isStaff(user?.role), superAdmin: user?.role === 'admin' && !data?.demo, courses, lessons, progress,
+    user, admin: isStaff(user?.role), superAdmin: user?.role === 'admin' && !data?.demo, moderator: isStaff(user?.role) && !data?.demo, courses, lessons, progress,
     go, load, act, perform, patch, setToast, setModal, setEditor, setMobile, setBusy, openModal, closeModal, ask,
     ...helpers,
     unread: data?.notifications?.filter((n) => !n.read).length ?? 0,

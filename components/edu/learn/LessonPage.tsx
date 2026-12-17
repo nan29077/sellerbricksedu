@@ -8,7 +8,7 @@ import { Button, Empty, Pill, ProgressBar, Tabs, CharacterAvatar as Avatar } fro
 import { Player, type PlayerApi } from './Player';
 
 export function LessonPage({ lesson }: { lesson: Lesson }) {
-  const { user, data, go, act, perform, load, busy, pfor, ls, pct, courseOf, setToast, admin, patch } = useEdu();
+  const { user, data, go, act, perform, load, busy, pfor, ls, pct, courseOf, setToast, moderator, patch } = useEdu();
   const lp = pfor(lesson.id);
   const course = courseOf(lesson);
   const items = ls(lesson.course_id);
@@ -48,7 +48,7 @@ export function LessonPage({ lesson }: { lesson: Lesson }) {
   const watched = Math.max(localWatched, lp.watched || 0);
   const reading = !lesson.video;
   const canQuiz = reading || watched >= lesson.duration * ratio || !!lp.complete;
-  const watchedPct = Math.min(100, Math.round((watched / lesson.duration) * 100));
+  const watchedPct = lesson.duration > 0 ? Math.min(100, Math.round((watched / lesson.duration) * 100)) : 0;
   const myNotes = (data?.notes ?? []).filter((n) => n.lesson_id === lesson.id);
   const lessonQa = useMemo(() => (data?.messages ?? []).filter((m) => m.lesson_id === lesson.id).sort((a, b) => b.pinned - a.pinned || b.votes - a.votes || b.created.localeCompare(a.created)), [data?.messages, lesson.id]);
   const objectives = lesson.objectives.split('\n').filter(Boolean);
@@ -148,7 +148,7 @@ export function LessonPage({ lesson }: { lesson: Lesson }) {
                         {m.reply && <div className="reply"><b>캠퍼스 관리자 답변</b><p>{m.reply}</p></div>}
                         <div className="qa-actions">
                           <button className={m.voted ? 'on' : ''} onClick={() => { patch((d) => ({ ...d, messages: d.messages.map((x) => x.id === m.id ? { ...x, voted: x.voted ? 0 : 1, votes: x.votes + (x.voted ? -1 : 1) } : x) })); act('vote', { id: m.id }, true); }} aria-pressed={!!m.voted}><ThumbsUp size={14} /> 저도 궁금해요 {m.votes > 0 && m.votes}</button>
-                          {(m.user_id === user.id && !m.reply || admin) && <button onClick={() => perform('question_delete', { id: m.id }, '질문을 삭제했습니다.')}><Trash2 size={14} /> 삭제</button>}
+                          {(m.user_id === user.id && !m.reply || moderator) && <button onClick={() => perform('question_delete', { id: m.id }, '질문을 삭제했습니다.')}><Trash2 size={14} /> 삭제</button>}
                         </div>
                       </div>
                     </div>
@@ -168,9 +168,9 @@ export function LessonPage({ lesson }: { lesson: Lesson }) {
 
             <div className="panel quiz-panel" id="quiz">
               <div className="section-heading">
-                <div><span className="eyebrow">학습 확인</span><h2>배운 내용을 확인해 볼까요?</h2></div>
+                <div><span className="eyebrow">학습 확인</span><h2>{lesson.questions.length ? '배운 내용을 확인해 볼까요?' : '학습을 마무리해 볼까요?'}</h2></div>
                 <div className="quiz-stats">
-                  <Pill>{pass}점 이상 통과</Pill>
+                  {lesson.questions.length > 0 && <Pill>{pass}점 이상 통과</Pill>}
                   {lp.attempts ? <Pill tone="info" className="attempt-pill" >{lp.attempts}회 응시 · 최고 {lp.best_score ?? lp.score}점{(data?.quizAttempts ?? []).filter((a) => a.lesson_id === lesson.id).slice(0, 5).length > 1 ? ' · 최근 ' + (data?.quizAttempts ?? []).filter((a) => a.lesson_id === lesson.id).slice(0, 5).map((a) => a.score).join('→') : ''}</Pill> : null}
                 </div>
               </div>
@@ -194,7 +194,7 @@ export function LessonPage({ lesson }: { lesson: Lesson }) {
                   );
                 })}
                 <div className="between">
-                  <Button disabled={!canQuiz || busy || Object.keys(quizAnswers).length !== lesson.questions.length} onClick={submitQuiz}>{quizResult ? <><RefreshCw size={16} /> 다시 제출</> : '확인 문제 제출'}</Button>
+                  <Button disabled={!canQuiz || busy || Object.keys(quizAnswers).length !== lesson.questions.length || (!lesson.questions.length && !!lp.complete)} onClick={submitQuiz}>{!lesson.questions.length ? (lp.complete ? '학습 완료됨' : '학습 완료하기') : quizResult ? <><RefreshCw size={16} /> 다시 제출</> : '확인 문제 제출'}</Button>
                   {quizResult && !quizResult.passed && <button className="text-link" onClick={() => { setQuizAnswers({}); setQuizResult(null); }}>답안 지우고 재도전</button>}
                 </div>
               </fieldset>

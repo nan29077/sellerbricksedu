@@ -4,7 +4,7 @@ import { Play, Download, Trophy, Award, Flame, Clock, CheckCircle2, ThumbsUp, Tr
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
 import { dday, ddayLabel, weeklySeries, weekdayPattern } from '../../../lib/insights';
 import { useEdu } from '../../../lib/edu-store';
-import { fmt, fmtDate, fmtLong, fmtShort, relTime, streak, thisWeek, badges, downloadText, addDays } from '../../../lib/learning';
+import { fmt, fmtDate, fmtLong, fmtShort, relTime, streak, thisWeek, badges, downloadText, addDays, matchText } from '../../../lib/learning';
 import { Button, CharacterAvatar, Empty, Logo, PageHead, Pill, ProgressBar, Tabs } from '../ui';
 import { Heatmap } from './Dashboard';
 
@@ -172,7 +172,7 @@ export function QuestionsPage() {
   const userId = user?.id;
   const list = useMemo(() => (messages ?? []).filter((m) =>
     (filter === 'all' || (filter === 'mine' && m.user_id === userId) || (filter === 'open' && !m.reply) || (filter === 'answered' && !!m.reply)) &&
-    (!search || m.body.includes(search) || (lessons.find((l) => l.id === m.lesson_id)?.title || '').includes(search) || (m.name || '').includes(search)),
+    matchText(search, m.body, lessons.find((l) => l.id === m.lesson_id)?.title, m.name),
   ), [messages, filter, search, userId, lessons]);
   if (!data || !user) return null;
   return (
