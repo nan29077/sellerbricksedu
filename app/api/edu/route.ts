@@ -1,6 +1,6 @@
 import { seed, first, all, HttpError, bumpVersion, dataVersion, background } from '../../../lib/server/db';
-import { out, sameOrigin, publicOrigin } from '../../../lib/server/http';
-import { current, isStaff, isDemo } from '../../../lib/server/auth';
+import { out, sameOrigin, publicOrigin, clientIpInfo } from '../../../lib/server/http';
+import { current, isStaff, isDemo, sharedFactor } from '../../../lib/server/auth';
 import { getSettings, setSetting } from '../../../lib/server/settings';
 import { maybeMaintain } from '../../../lib/server/maintenance';
 import { buildPayload } from '../../../lib/server/payload';
@@ -131,6 +131,14 @@ export async function GET(req: Request) {
       if (!post) return out({ error: '게시글을 찾을 수 없습니다.' }, 404);
       const comments = await all('SELECT comments.*, users.name, users.role AS author_role, COALESCE(user_profiles.avatar,0) AS avatar FROM comments JOIN users ON users.id=comments.user_id LEFT JOIN user_profiles ON user_profiles.user_id=users.id WHERE post_id=? ORDER BY created', postId);
       return out({ post, comments });
+    }
+    // 접속 IP 진단(최고 관리자): 배포 환경에서 서버가 방문자를 어떤 IP로 보는지 확인
+    if (url.searchParams.has('netcheck')) {
+      if (user?.role !== 'admin' || isDemo(user)) return out({ error: '최고 관리자 권한이 필요합니다.' }, 403);
+      const info = clientIpInfo(req);
+      const peers = info.ip === 'local' || info.ip === 'shared-proxy' ? 0 : (await first<{ n: number }>("SELECT COUNT(*) AS n FROM login_attempts WHERE key>=? AND key<? AND first>?", `seen:${info.ip}:`, `seen:${info.ip};`, Date.now() - 86400000))?.n || 0;
+      const totalSeen = (await first<{ n: number }>("SELECT COUNT(*) AS n FROM login_attempts WHERE key LIKE 'seen:%' AND first>?", Date.now() - 86400000))?.n || 0;
+      return out({ ...info, hasForwardedFor: !!req.headers.get('x-forwarded-for'), hasRealIp: !!req.headers.get('x-real-ip'), peers, totalSeen, factor: await sharedFactor(info.ip) }, 200);
     }
     if (url.searchParams.get('export') === 'content') {
       if (user?.role !== 'admin' || isDemo(user)) return out({ error: '최고 관리자 권한이 필요합니다.' }, 403);

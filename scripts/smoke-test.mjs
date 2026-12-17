@@ -538,6 +538,44 @@ check('보안 헤더(nosniff·X-Frame-Options)', r.headers.get('x-content-type-o
   await A.call('course_delete', { id: cid });
 }
 
+// ── v6.1: 방문자 IP 판별과 공유 IP 완화
+{
+  const W = (h) => fetch(BASE + '/api/edu?netcheck=1', { headers: { cookie: jar.admin, ...h } }).then((r) => r.json());
+  let j = await W({ 'cf-connecting-ip': '203.0.113.7' });
+  check('IP 진단: CF-Connecting-IP 우선', j.ip === '203.0.113.7' && j.source === 'cf-connecting-ip', JSON.stringify(j));
+  j = await W({ 'cf-connecting-ip': '2a06:98c0:3600::103', 'x-real-ip': '198.51.100.9' });
+  check('IP 진단: Worker 출발 주소면 플랫폼 헤더(X-Real-IP) 사용', j.ip === '198.51.100.9' && j.source === 'x-real-ip', JSON.stringify(j));
+  j = await W({ 'cf-connecting-ip': '2a06:98c0:3600::103' });
+  check('IP 진단: 방문자 구분 불가 → 공유 프록시로 판단, 제한 배수 최대', j.source === 'worker-egress' && j.factor === 10, JSON.stringify(j));
+  r = await S.get('?netcheck=1');
+  check('IP 진단은 최고 관리자 전용', r.status === 403);
+  r = await D.get('?netcheck=1');
+  check('IP 진단: 체험 관리자 차단', r.status === 403);
+  // 같은 IP에서 여러 회원이 로그인하면 IP 단위 제한이 늘어난다
+  const ip = '192.0.2.' + (Date.now() % 200 + 20);
+  const H = { 'Content-Type': 'application/json', 'cf-connecting-ip': ip };
+  const created = [];
+  for (let i = 0; i < 3; i++) {
+    const em = `shared-${Date.now()}-${i}@test.local`;
+    await fetch(BASE + '/api/edu', { method: 'POST', headers: H, body: JSON.stringify({ action: 'register', name: '공유' + i, email: em, password: 'sharedpass123', agree: true }) });
+    const u = (await A.get()).json.users.find((x) => x.email === em);
+    await A.call('member', { id: u.id, status: 'active' }); created.push(u.id);
+    await fetch(BASE + '/api/edu', { method: 'POST', headers: H, body: JSON.stringify({ action: 'login', email: em, password: 'sharedpass123' }) });
+  }
+  j = await W({ 'cf-connecting-ip': ip });
+  check('같은 IP에서 로그인한 회원 수만큼 제한 배수 증가', j.peers === 3 && j.factor === 3, JSON.stringify(j));
+  // 실패 61회(기본 IP 한도 60 초과)에도 공유 IP 배수 덕분에 다른 회원은 로그인 가능
+  for (let i = 0; i < 61; i++) await fetch(BASE + '/api/edu', { method: 'POST', headers: H, body: JSON.stringify({ action: 'login', email: `nobody${i}@test.local`, password: 'wrongpass' }) });
+  const okLogin = await fetch(BASE + '/api/edu', { method: 'POST', headers: H, body: JSON.stringify({ action: 'login', email: (await A.get()).json.users.find((x) => x.id === created[0]).email, password: 'sharedpass123' }) });
+  check('공유 IP: 기본 한도를 넘는 실패가 있어도 다른 회원 로그인 가능', okLogin.status === 200, String(okLogin.status));
+  const solo = '192.0.2.' + (Date.now() % 10 + 5);
+  const HS = { 'Content-Type': 'application/json', 'cf-connecting-ip': solo };
+  for (let i = 0; i < 60; i++) await fetch(BASE + '/api/edu', { method: 'POST', headers: HS, body: JSON.stringify({ action: 'login', email: `solo${i}@test.local`, password: 'wrongpass' }) });
+  const blocked = await fetch(BASE + '/api/edu', { method: 'POST', headers: HS, body: JSON.stringify({ action: 'login', email: 'solo-x@test.local', password: 'wrongpass' }) });
+  check('단독 IP: 실패 60회 후 IP 제한 유지', blocked.status === 429, String(blocked.status));
+  for (const id of created) await A.call('member_delete', { id });
+}
+
 // ── 정리
 await A.call('event_delete', { id: evId });
 await S.call('post_delete', { id: postId });

@@ -18,8 +18,30 @@ export function setCookie(name: string, value: string, maxAge: number, req: Requ
   return `${name}=${value}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAge};${secure}`;
 }
 
+/**
+ * Cloudflare Workers 가 다른 사이트로 보낸 요청의 출발 주소(2a06:98c0::/29).
+ * 배포 플랫폼이 앞단 Worker 에서 이 앱으로 요청을 다시 보내면 CF-Connecting-IP 가 모든 방문자에게 이 값으로 같아진다.
+ */
+const WORKER_EGRESS = /^2a06:98c[0-7]:/i;
+const IP_RE = /^[0-9a-f.:]{2,45}$/i;
+const ipOf = (v: string | null | undefined) => { const t = (v || '').trim().replace(/^\[|\]$/g, ''); return IP_RE.test(t) && !WORKER_EGRESS.test(t) ? t.toLowerCase() : ''; };
+
+/**
+ * 방문자 IP와 출처 헤더. CF-Connecting-IP(Cloudflare 가 덮어써 위조 불가)를 우선하고,
+ * 그 값이 Worker 출발 주소라 쓸 수 없을 때만 앞단 플랫폼이 넘긴 X-Real-IP·X-Forwarded-For 를 쓴다.
+ */
+export function clientIpInfo(req: Request): { ip: string; source: string; rawConnecting: string } {
+  const rawConnecting = req.headers.get('cf-connecting-ip') || '';
+  const cf = ipOf(rawConnecting);
+  if (cf) return { ip: cf, source: 'cf-connecting-ip', rawConnecting };
+  const real = ipOf(req.headers.get('x-real-ip'));
+  if (real) return { ip: real, source: 'x-real-ip', rawConnecting };
+  const xff = (req.headers.get('x-forwarded-for') || '').split(',').map(ipOf).find(Boolean);
+  if (xff) return { ip: xff, source: 'x-forwarded-for', rawConnecting };
+  return { ip: rawConnecting ? 'shared-proxy' : 'local', source: rawConnecting ? 'worker-egress' : 'none', rawConnecting };
+}
 export function clientIp(req: Request) {
-  return req.headers.get('cf-connecting-ip') || req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'local';
+  return clientIpInfo(req).ip;
 }
 
 const firstHeader = (req: Request, name: string) => req.headers.get(name)?.split(',')[0]?.trim() || '';

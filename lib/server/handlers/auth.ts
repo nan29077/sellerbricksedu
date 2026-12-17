@@ -38,7 +38,7 @@ async function sendVerification(req: Request, settings: Record<string, string>, 
 
 export async function register({ req, body, settings }: Ctx) {
   const email = str(body.email, 200).toLowerCase();
-  await ipLimit(req, 'register', 10);
+  await ipLimit(req, 'register', 30); // 기수 오리엔테이션처럼 한 장소에서 여러 명이 가입하는 경우 고려
   const name = str(body.name, 30);
   const password = String(body.password || '');
   if (!EMAIL.test(email) || password.length < 10 || password.length > 128 || name.length < 2) throw new HttpError(400, '이름(2자 이상), 이메일과 10자 이상의 비밀번호를 입력해 주세요.');

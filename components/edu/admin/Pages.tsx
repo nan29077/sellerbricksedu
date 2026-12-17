@@ -1,6 +1,6 @@
 'use client';
 import { useState } from 'react';
-import { Plus, GraduationCap, PenLine, Trash2, Pin, Megaphone, ClipboardList, ExternalLink, Sparkles, Copy, Lock, Mail, KeyRound, Settings2, CheckCircle2, Video, Eye, EyeOff, FileText, BellRing, Search, Download } from 'lucide-react';
+import { Plus, GraduationCap, PenLine, Trash2, Pin, Megaphone, ClipboardList, ExternalLink, Sparkles, Copy, Lock, Mail, KeyRound, Settings2, CheckCircle2, Video, Eye, EyeOff, FileText, BellRing, Search, Download, ShieldCheck } from 'lucide-react';
 import { downloadCsv } from '../../../lib/learning';
 import { dday, ddayLabel } from '../../../lib/insights';
 import { useEdu } from '../../../lib/edu-store';
@@ -145,6 +145,36 @@ export function AdminAssignments() {
   );
 }
 
+/** 접속 IP 진단 — 로그인 시도 제한이 방문자를 제대로 구분하는지 운영 환경에서 확인 */
+function NetCheck() {
+  const [r, setR] = useState<any>(null);
+  const [err, setErr] = useState('');
+  const run = async () => { setErr(''); try { const res = await fetch('/api/edu?netcheck=1', { cache: 'no-store', credentials: 'same-origin' }); const j: any = await res.json(); if (!res.ok) throw new Error(j.error); setR(j); } catch (e: any) { setErr(e.message || '확인하지 못했어요.'); } };
+  // 최근 로그인 대부분이 이 IP 하나에서 나왔다면 사무실 공유기 또는 배포 플랫폼 프록시일 수 있다
+  const crowded = !!r && r.peers >= 5 && r.peers >= r.totalSeen * 0.8;
+  const verdict = !r ? null
+    : r.source === 'none' ? { tone: 'info', text: '로컬 실행 환경입니다. 운영 사이트에서 다시 확인해 주세요.' }
+    : crowded ? { tone: 'warn', text: '최근 로그인 대부분이 이 IP 하나로 기록되고 있어요. 같은 사무실·교육장에서 접속 중이 아니라면 배포 플랫폼이 방문자 IP를 하나로 묶고 있는 것입니다. IP 단위 제한은 자동으로 완화되어 있어 다른 회원의 로그인을 막지 않습니다.' }
+    : r.source === 'cf-connecting-ip' ? { tone: 'good', text: '정상 — 방문자마다 실제 IP로 구분됩니다.' }
+    : r.source === 'worker-egress' ? { tone: 'warn', text: '배포 플랫폼이 방문자 IP를 넘겨주지 않아 모든 방문자가 같은 IP로 보입니다. IP 단위 제한은 자동으로 크게 완화되어 있고, 계정(이메일) 단위 제한만 실질적으로 동작합니다.' }
+    : { tone: 'info', text: `플랫폼이 넘긴 ${r.source} 헤더로 방문자를 구분합니다.` };
+  return (
+    <div className="panel">
+      <h3><ShieldCheck size={22} /> 접속 IP 진단</h3>
+      <p className="muted">로그인·가입 시도 제한이 방문자를 제대로 구분하는지 확인합니다. 운영 사이트에서 한 번 눌러 보세요.</p>
+      <div className="admin-actions"><Button small secondary onClick={run}>지금 확인</Button></div>
+      {err && <p className="warn-text">{err}</p>}
+      {r && (
+        <div className={'info-note ' + (verdict?.tone === 'warn' ? 'warn' : '')}>
+          <p><b>{verdict?.text}</b></p>
+          <p className="small-muted">서버가 본 내 IP: {r.ip} · 출처: {r.source}{r.rawConnecting && r.source !== 'cf-connecting-ip' ? ` (CF-Connecting-IP: ${r.rawConnecting})` : ''}</p>
+          <p className="small-muted">최근 24시간 이 IP로 로그인한 회원 {r.peers}명 / 전체 {r.totalSeen}건 · IP 제한 배수 ×{r.factor}</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function AdminAi() {
   const { data, act, busy, setToast, go, openModal, courses } = useEdu();
   const [topic, setTopic] = useState('');
@@ -280,6 +310,7 @@ export function AdminSettings() {
         </div>
         <button className="button" disabled={busy} type="submit">설정 저장</button>
       </form>
+      <NetCheck />
       <ContentTransfer />
     </>
   );
