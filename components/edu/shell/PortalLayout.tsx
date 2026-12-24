@@ -152,7 +152,7 @@ export function PortalLayout({ children }: { children: ReactNode }) {
     ...(data.posts ?? []).filter((p) => has(p.title)).slice(0, 3).map((p) => ({ key: 'p' + p.id, title: p.title, sub: '라운지 · ' + p.name, to: '/learn/lounge/' + p.id })),
     ...data.events.filter((e) => has(e.title)).slice(0, 2).map((e) => ({ key: 'e' + e.id, title: e.title, sub: '일정 · ' + e.starts.slice(0, 10), to: admin ? '/admin/events' : '/learn/events' })),
     ...data.assignments.filter((a) => has(a.title)).slice(0, 2).map((a) => ({ key: 's' + a.id, title: a.title, sub: '과제', to: admin ? '/admin/assignments' : '/learn/assignments' })),
-    ...(data.faqs ?? []).filter((f) => has(f.question) || has(f.answer)).slice(0, 2).map((f) => ({ key: 'f' + f.id, title: f.question, sub: 'FAQ', to: '/faq' })),
+    ...(data.faqs ?? []).filter((f) => f.published && (has(f.question) || has(f.answer))).slice(0, 2).map((f) => ({ key: 'f' + f.id, title: f.question, sub: 'FAQ', to: '/faq' })),
     ...data.announcements.filter((a) => has(a.title)).slice(0, 2).map((a) => ({ key: 'a' + a.id, title: a.title, sub: '공지', to: admin ? '/admin/announcements' : '/learn/notices' })),
   ] : [];
   return (

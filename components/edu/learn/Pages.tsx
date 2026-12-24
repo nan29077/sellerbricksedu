@@ -16,7 +16,7 @@ export function SavedPage({ kind }: { kind: 'bookmarks' | 'notes' }) {
   const tnotes = data?.notes ?? [];
   const query = q.trim();
   const saved = lessons.filter((l) => (isNotes ? pfor(l.id).note || tnotes.some((n) => n.lesson_id === l.id) : pfor(l.id).bookmark));
-  const shown = saved.filter((l) => (courseId === 'all' || l.course_id === courseId) && (!query || l.title.includes(query) || (pfor(l.id).note || '').includes(query) || tnotes.some((n) => n.lesson_id === l.id && n.body.includes(query))));
+  const shown = saved.filter((l) => (courseId === 'all' || l.course_id === courseId) && (matchText(query, l.title, pfor(l.id).note) || tnotes.some((n) => n.lesson_id === l.id && matchText(query, n.body))));
   const usedCourses = courses.filter((c) => saved.some((l) => l.course_id === c.id));
   const groups = usedCourses.map((c) => ({ c, items: shown.filter((l) => l.course_id === c.id) })).filter((g) => g.items.length);
   const total = isNotes ? tnotes.length + saved.filter((l) => pfor(l.id).note).length : saved.length;
@@ -163,7 +163,7 @@ export function CertificatesPage() {
 }
 
 export function QuestionsPage() {
-  const { data, user, lessons, courses, act, perform, admin, go, ask, patch } = useEdu();
+  const { data, user, lessons, courses, act, perform, admin, moderator, go, ask, patch } = useEdu();
   const [filter, setFilter] = useState<'all' | 'mine' | 'open' | 'answered'>(admin ? 'open' : 'mine');
   const [search, setSearch] = useState('');
   const [compose, setCompose] = useState<{ lessonId: string; body: string; isPublic: boolean } | null>(null);
@@ -221,7 +221,7 @@ export function QuestionsPage() {
                 <Button small secondary onClick={() => perform('question_update', { id: m.id, public: m.public ? 0 : 1 }, '공개 설정을 변경했습니다.')}>{m.public ? '비공개로' : '공개로'}</Button>
               </>}
               {m.user_id === user.id && !m.reply && editing?.id !== m.id && <button onClick={() => setEditing({ id: m.id, body: m.body, isPublic: !!m.public })}><PenLine size={14} /> 수정</button>}
-              {(m.user_id === user.id && !m.reply) || admin ? <button onClick={async () => { if (await ask('질문을 삭제할까요?', '삭제한 질문은 복구할 수 없습니다.', { danger: true, confirmLabel: '삭제' })) perform('question_delete', { id: m.id }, '질문을 삭제했습니다.'); }}><Trash2 size={14} /> 삭제</button> : null}
+              {(m.user_id === user.id && !m.reply) || moderator ? <button onClick={async () => { if (await ask('질문을 삭제할까요?', '삭제한 질문은 복구할 수 없습니다.', { danger: true, confirmLabel: '삭제' })) perform('question_delete', { id: m.id }, '질문을 삭제했습니다.'); }}><Trash2 size={14} /> 삭제</button> : null}
             </div>
             {admin && <AdminReplyButton id={m.id} reply={m.reply} question={m.body} asker={m.name} />}
           </div>
@@ -243,7 +243,7 @@ export function NoticesPage() {
   if (!data) return null;
   const unread = data.announcements.filter((a) => !a.read).length;
   const markRead = (id: string) => { patch((d) => ({ ...d, announcements: d.announcements.map((x) => x.id === id ? { ...x, read: 1 } : x) })); act('notice_read', { id }, true); };
-  const list = data.announcements.filter((a) => (!onlyUnread || !a.read) && (!q.trim() || a.title.includes(q.trim()) || a.body.includes(q.trim())));
+  const list = data.announcements.filter((a) => (!onlyUnread || !a.read) && matchText(q, a.title, a.body));
   return (
     <>
       <PageHead title="공지사항" sub="교육 일정, 기수 안내와 운영 소식을 확인하세요." action={unread > 0 ? <Button small secondary onClick={() => { patch((d) => ({ ...d, announcements: d.announcements.map((x) => ({ ...x, read: 1 })) })); act('notice_read', { all: true }, true); }}><CheckCircle2 size={15} /> 모두 읽음 ({unread})</Button> : undefined} />

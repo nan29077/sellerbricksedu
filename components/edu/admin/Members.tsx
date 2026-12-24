@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react';
 import { Search, Download, KeyRound, Trash2, ShieldCheck, CheckSquare, Square, UserPlus, Copy, BellRing, StickyNote, Shield, Upload } from 'lucide-react';
 import { useEdu } from '../../../lib/edu-store';
 import { ROLES } from '../../../lib/constants';
-import { downloadCsv, fmtLong, fmtShort, relTime, kstDay } from '../../../lib/learning';
+import { downloadCsv, fmtLong, fmtShort, relTime, kstDay, matchText } from '../../../lib/learning';
 import { Button, CharacterAvatar, Empty, PageHead, Pill, ProgressBar, Tabs, statusLabel, statusTone, useLimit } from '../ui';
 import type { AdminUser } from '../../../lib/types';
 
@@ -23,10 +23,12 @@ export function AdminMembers({ report = false }: { report?: boolean }) {
   const matrix = report && view === 'matrix';
   const users = useMemo(() => data?.users ?? [], [data?.users]);
   const allProgress = data?.allProgress ?? [];
+  // 진도율은 교육생에게 공개된 과정의 강의만 기준으로 (비공개 과정 강의는 교육생이 들을 수 없음)
+  const openLessons = useMemo(() => { const open = new Set(courses.filter((c) => c.published).map((c) => c.id)); return new Set(lessons.filter((l) => open.has(l.course_id)).map((l) => l.id)); }, [courses, lessons]);
   const [weekAgo] = useState(() => new Date(Date.now() - 7 * 86400000).toISOString());
   const list = useMemo(() => users.filter((u) =>
     (status === 'staff' ? u.role !== 'student' : u.role === 'student') &&
-    (!search.trim() || u.name.toLowerCase().includes(search.trim().toLowerCase()) || u.email.toLowerCase().includes(search.trim().toLowerCase())) &&
+    matchText(search, u.name, u.email) &&
     (cohortFilter === 'all' || (cohortFilter === 'none' ? !u.cohort_id : u.cohort_id === cohortFilter)) &&
     (status === 'all' || status === 'staff' || (status === 'inactive' ? u.status === 'active' && (!u.last_active || u.last_active < weekAgo) : u.status === status)))
     .sort((a, b) => sort === 'name' ? a.name.localeCompare(b.name) : sort === 'progress' ? b.completed - a.completed : sort === 'active' ? (b.last_active || '').localeCompare(a.last_active || '') : b.created.localeCompare(a.created)), [users, search, cohortFilter, status, sort, weekAgo]);
@@ -77,7 +79,7 @@ export function AdminMembers({ report = false }: { report?: boolean }) {
       <div className="members-grid" hidden={matrix}>
         {visibleList.map((u) => {
           const ps = allProgress.filter((p) => p.user_id === u.id);
-          const percent = lessons.length ? Math.round((ps.filter((p) => p.complete).length / lessons.length) * 100) : 0;
+          const percent = openLessons.size ? Math.min(100, Math.round((ps.filter((p) => p.complete && openLessons.has(p.lesson_id)).length / openLessons.size) * 100)) : 0;
           const reset = resets.find((r) => r.user_id === u.id);
           const providers = (data.oauthAccounts ?? []).filter((o) => o.user_id === u.id).map((o) => o.provider);
           const isMe = u.id === me?.id;
@@ -170,7 +172,7 @@ export function AdminActivity() {
   const [kind, setKind] = useState('all');
   const [search, setSearch] = useState('');
   if (!data) return null;
-  const list = (data.activity ?? []).filter((a) => (kind === 'all' || a.kind === kind) && (!search.trim() || a.name.toLowerCase().includes(search.trim().toLowerCase()) || a.detail.toLowerCase().includes(search.trim().toLowerCase())));
+  const list = (data.activity ?? []).filter((a) => (kind === 'all' || a.kind === kind) && matchText(search, a.name, a.detail, KIND_LABEL[a.kind]));
   const kinds = Array.from(new Set((data.activity ?? []).map((a) => a.kind)));
   return (
     <>

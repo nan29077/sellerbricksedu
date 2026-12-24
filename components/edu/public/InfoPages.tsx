@@ -25,8 +25,10 @@ const FAQ = [
 ];
 
 export function InfoPage({ kind }: { kind: 'guide' | 'notices' | 'faq' }) {
-  const { data, go } = useEdu();
+  const { data, go, user } = useEdu();
   const [open, setOpen] = useState<string | null>(null);
+  // 운영진에게는 비공개 FAQ도 내려오므로 공개 화면에서는 공개된 것만
+  const faqs = (data?.faqs ?? []).filter((f) => f.published);
   const titles = { guide: ['셀러브릭스 캠퍼스 학습 가이드', '나의 첫 학습부터 수료까지, 차근차근 안내해 드려요.'], notices: ['캠퍼스 소식', '교육과 학습에 관한 새로운 안내를 확인하세요.'], faq: ['자주 묻는 질문', '시작하기 전에 궁금한 내용을 확인하세요.'] }[kind];
   const announcements = data?.announcements ?? [];
   return (
@@ -42,8 +44,8 @@ export function InfoPage({ kind }: { kind: 'guide' | 'notices' | 'faq' }) {
       )) : <Empty title="등록된 공지가 없어요" description="새로운 교육 안내가 등록되면 이곳에서 확인할 수 있습니다." />)}
       {kind === 'faq' && (
         <div>
-          {((data?.faqs?.length ? data.faqs.map((f) => [f.question, f.answer]) : FAQ) as [string, string][]).map(([q, a]) => <details className="panel faq-item" key={q}><summary>{q}<Plus size={19} /></summary><p className="full">{a}</p></details>)}
-          <div className="info-note" style={{ marginTop: 20 }}>더 궁금한 내용은 로그인 후 학습 Q&A에서 질문해 주세요. <button className="text-link" onClick={() => go('/login')}>로그인</button></div>
+          {((faqs.length ? faqs.map((f) => [f.question, f.answer]) : FAQ) as [string, string][]).map(([q, a]) => <details className="panel faq-item" key={q}><summary>{q}<Plus size={19} /></summary><p className="full">{a}</p></details>)}
+          <div className="info-note" style={{ marginTop: 20 }}>{user ? <>더 궁금한 내용은 학습 Q&A에서 질문해 주세요. <button className="text-link" onClick={() => go('/learn/questions')}>학습 Q&A로</button></> : <>더 궁금한 내용은 로그인 후 학습 Q&A에서 질문해 주세요. <button className="text-link" onClick={() => go('/login')}>로그인</button></>}</div>
         </div>
       )}
     </main>

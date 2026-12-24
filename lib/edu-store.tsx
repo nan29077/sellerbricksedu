@@ -49,6 +49,9 @@ interface Store {
 
 const Ctx = createContext<Store | null>(null);
 
+/** '/learn/' 처럼 끝에 / 가 붙은 주소도 같은 화면으로 */
+const cleanPath = (p: string) => (p.length > 1 ? p.replace(/\/+$/, '') || '/' : p);
+
 export function EduProvider({ children }: { children: ReactNode }) {
   const [path, setPath] = useState('/');
   const [data, setData] = useState<Payload | null>(null);
@@ -125,10 +128,10 @@ export function EduProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- 초기 경로는 클라이언트에서만 알 수 있음
-    setPath(location.pathname);
+    setPath(cleanPath(location.pathname));
     load();
     const fn = () => {
-      setPath(location.pathname);
+      setPath(cleanPath(location.pathname));
       setMobile(false);
     };
     window.addEventListener('popstate', fn);

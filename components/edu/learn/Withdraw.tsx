@@ -32,7 +32,7 @@ export function WithdrawSection() {
             setTimeout(() => { location.href = '/'; }, 900);
           } catch (err: any) { setError(err.message); }
         }}>
-          <div className="info-note warn">학습 진도·노트·과제·게시물·댓글·수료증이 <b>즉시 삭제</b>되며 되돌릴 수 없습니다. 같은 이메일로 다시 가입하면 새 계정으로 시작합니다.</div>
+          <div className="info-note warn"><span>학습 진도·노트·과제·게시물·댓글·수료증이 <b>즉시 삭제</b>되며 되돌릴 수 없습니다. 같은 이메일로 다시 가입하면 새 계정으로 시작합니다.</span></div>
           {hasPassword
             ? <label>현재 비밀번호<input type="password" value={value} onChange={(e) => setValue(e.target.value)} required autoComplete="current-password" /></label>
             : <label>확인을 위해 <b>탈퇴</b>를 입력하세요<input value={value} onChange={(e) => setValue(e.target.value)} required placeholder="탈퇴" /></label>}

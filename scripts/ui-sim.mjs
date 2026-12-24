@@ -282,6 +282,40 @@ for (const [role, routes] of [['anon', ['/', '/courses', '/course/start', '/logi
   pass(`${role}: ${routes.length}개 라우트 순회`);
   await ctx.close();
 }
+// ─── 화면 넘침 점검 (폭별) ───
+// 가로 스크롤 영역 밖에서 부모 칸을 벗어난 요소를 찾는다 — 모바일에서 글자·버튼이 화면 밖으로 잘리는 문제를 잡는다.
+// (그리드 칸에 min-width:0 이 빠지면 칸이 통째로 밀려도 body 에는 가로 스크롤이 생기지 않아 눈으로만 보인다)
+const findOverflow = () => {
+  const res = [];
+  const scrollerAbove = (el) => { let a = el.parentElement; while (a) { if (/(auto|scroll)/.test(getComputedStyle(a).overflowX)) return true; a = a.parentElement; } return false; };
+  for (const el of document.querySelectorAll('body *')) {
+    const par = el.parentElement; if (!par) continue;
+    const cs = getComputedStyle(el);
+    if (cs.position === 'absolute' || cs.position === 'fixed' || cs.display === 'inline' || cs.display === 'contents') continue;
+    if (parseFloat(cs.marginRight) < 0 || parseFloat(cs.marginLeft) < 0) continue; // 의도한 음수 여백
+    if (el.closest('svg,.recharts-wrapper,.sidebar,.heatmap,video,iframe,.player')) continue;
+    const r = el.getBoundingClientRect(), pr = par.getBoundingClientRect();
+    if (!r.width || !r.height || !pr.width || getComputedStyle(par).display === 'contents') continue;
+    if ((r.right > pr.right + 1.5 || r.left < pr.left - 1.5) && !scrollerAbove(el)) res.push(`${el.tagName.toLowerCase()}.${String(el.className?.baseVal ?? el.className).split(' ')[0]} → ${par.tagName.toLowerCase()}.${String(par.className).split(' ')[0]}`);
+  }
+  return [...new Set(res)].slice(0, 4);
+};
+for (const w of [360, 390, 768, 1024]) {
+  let n = 0;
+  for (const [role, routes] of [['anon', ['/', '/courses', '/course/start', '/login', '/faq', '/guide', '/terms', '/lesson/start-1']], ['student', studentRoutes.slice(7)], ['admin', adminRoutes]]) {
+    const ctx = await b.newContext({ viewport: { width: w, height: 800 }, isMobile: w < 700, hasTouch: w < 700 });
+    const p = await ctx.newPage();
+    if (role === 'admin') await adminLogin(p.request);
+    else if (role !== 'anon') await p.request.post(B + '/api/edu', { data: { action: 'demo', role } });
+    for (const r of routes) {
+      try { await p.goto(B + r, { waitUntil: 'load', timeout: 15000 }); await t(500); } catch { continue; }
+      const bad = await p.evaluate(findOverflow).catch(() => []);
+      if (bad.length) { n++; fail(`[넘침 ${w}px ${role}] ${r}: ${bad.join(', ')}`); }
+    }
+    await ctx.close();
+  }
+  if (!n) pass(`${w}px: 화면 밖으로 밀리는 요소 없음`);
+}
 console.log('PASS:\n' + ok.map((x) => '  ✓ ' + x).join('\n'));
 console.log(issues.length ? '\nISSUES:\n' + issues.map((x) => '  ✗ ' + x).join('\n') : '\nNO ISSUES');
 await b.close();

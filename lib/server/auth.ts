@@ -194,4 +194,25 @@ export async function userLimit(user: { id: string; role: string }, bucket: stri
   );
 }
 
+/**
+ * 로그인한 뒤의 본인 확인(현재 비밀번호·2단계 인증 코드) 실패 횟수 제한 — 15분 내 limit 회.
+ * 세션이 탈취되었을 때 비밀번호나 6자리 코드를 무한히 대입해 보는 것을 막는다. 운영진도 예외 없음.
+ */
+export async function guardAttempts(userId: string, bucket: string, limit = 8) {
+  const r = await first<{ count: number; first: number }>('SELECT count, first FROM login_attempts WHERE key=?', `${bucket}:u:${userId}`);
+  if (r && Date.now() - r.first < WINDOW && r.count >= limit) throw new HttpError(429, '확인에 여러 번 실패했습니다. 15분 후 다시 시도해 주세요.');
+}
+export async function failAttempt(userId: string, bucket: string) {
+  const t = Date.now();
+  await run(
+    `INSERT INTO login_attempts (key,count,first) VALUES (?,1,?)
+     ON CONFLICT(key) DO UPDATE SET count=CASE WHEN ?-login_attempts.first>? THEN 1 ELSE login_attempts.count+1 END,
+                                    first=CASE WHEN ?-login_attempts.first>? THEN ? ELSE login_attempts.first END`,
+    `${bucket}:u:${userId}`, t, t, WINDOW, t, WINDOW, t,
+  );
+}
+export async function clearAttempts(userId: string, bucket: string) {
+  await run('DELETE FROM login_attempts WHERE key=?', `${bucket}:u:${userId}`);
+}
+
 export const randomAvatar = () => crypto.getRandomValues(new Uint32Array(1))[0] % 30;

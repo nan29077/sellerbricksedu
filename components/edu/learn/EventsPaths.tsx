@@ -7,7 +7,7 @@ import { fmtLong, fmtShort } from '../../../lib/learning';
 import type { EduEvent } from '../../../lib/types';
 import { Button, Empty, PageHead, Pill, Ring, Tabs } from '../ui';
 
-export const fmtDT = (s: string) => (s ? new Date(s).toLocaleString('ko-KR', { month: 'long', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit' }) : '');
+export const fmtDT = (s: string) => { if (!s) return ''; const d = new Date(s); return d.toLocaleString('ko-KR', { ...(d.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' as const } : {}), month: 'long', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit' }); };
 const isPast = (e: EduEvent) => new Date(e.ends || e.starts).getTime() < Date.now() - 3600000;
 const isSoon = (e: EduEvent) => { const d = new Date(e.starts).getTime() - Date.now(); return d > 0 && d < 86400000; };
 const isLive = (e: EduEvent) => { const s = new Date(e.starts).getTime(), n = Date.now(); return n >= s && n <= eventTimes(e).end.getTime(); };

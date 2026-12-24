@@ -73,7 +73,8 @@ export async function buildPayload(user: SessionUser | null) {
     : await all('SELECT *, NULL AS cohort_name FROM announcements WHERE cohort_id IS NULL AND public=1 ORDER BY pinned DESC, created DESC LIMIT 20');
   const cohorts = await all('SELECT * FROM cohorts ORDER BY starts DESC, name');
 
-  const faqs = await all('SELECT * FROM faqs WHERE published=1 ORDER BY position');
+  // 운영진은 비공개 FAQ도 받는다(관리 화면에서 다시 공개·삭제). 공개 화면은 published 로 걸러 보여준다
+  const faqs = await all(admin ? 'SELECT * FROM faqs ORDER BY position' : 'SELECT * FROM faqs WHERE published=1 ORDER BY position');
   const paths = (await all(admin ? 'SELECT * FROM paths ORDER BY position' : 'SELECT * FROM paths WHERE published=1 ORDER BY position')).map((p: any) => ({ ...p, courses: parseList(p.courses).map(String) }));
   const lessonFiles = user ? await all(admin ? 'SELECT id,lesson_id,name,size,type,created FROM lesson_files ORDER BY created' : 'SELECT lesson_files.id,lesson_files.lesson_id,lesson_files.name,lesson_files.size,lesson_files.type,lesson_files.created FROM lesson_files JOIN lessons ON lessons.id=lesson_files.lesson_id JOIN courses ON courses.id=lessons.course_id WHERE courses.published=1 ORDER BY lesson_files.created') : [];
   const base: any = { stamp, user, settings, oauth, courses: coursesOut, lessons, reviews, announcements, cohorts, faqs, paths, lessonFiles };

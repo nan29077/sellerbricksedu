@@ -37,11 +37,13 @@ export function Empty({ title, description, icon: Icon = BookOpen, action }: { t
 }
 
 export function PageHead({ title, sub, action }: { title: string; sub?: string; action?: ReactNode }) {
-  const { admin } = useEdu();
+  const { admin, path } = useEdu();
+  // 로그인 포털(/learn·/admin·/lesson) 밖의 공개 화면에서는 '나의 학습'·'관리자' 꼬리표를 붙이지 않는다
+  const portal = /^\/(learn|admin|lesson)(\/|\?|$)/.test(path);
   return (
     <div className="page-head">
       <div>
-        <span className="eyebrow">{admin ? '셀러브릭스 캠퍼스 · 관리자' : '셀러브릭스 캠퍼스 · 나의 학습'}</span>
+        <span className="eyebrow">{!portal ? '셀러브릭스 캠퍼스' : admin ? '셀러브릭스 캠퍼스 · 관리자' : '셀러브릭스 캠퍼스 · 나의 학습'}</span>
         <h1>{title}</h1>
         {sub && <p>{sub}</p>}
       </div>
@@ -192,7 +194,7 @@ export function Ring({ value, size = 72, stroke = 7, children }: { value: number
   const r = (size - stroke) / 2, c = 2 * Math.PI * r;
   const v = Math.max(0, Math.min(100, value));
   return (
-    <span className="ring" style={{ width: size, height: size }}>
+    <span className="ring-chart" style={{ width: size, height: size }}>
       <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true">
         <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--line)" strokeWidth={stroke} />
         <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--purple)" strokeWidth={stroke} strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - v / 100)} transform={`rotate(-90 ${size / 2} ${size / 2})`} />

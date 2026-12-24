@@ -170,7 +170,7 @@ export function EduModals() {
         )}
         {modal.type === 'post' && (
           <>
-            <label>분류<select value={editor.category} onChange={(e) => set('category', e.target.value)}>{['자유', '질문', '방송 후기', '팁 공유', '상품 추천', ...(store.admin ? ['공지'] : [])].map((c) => <option key={c}>{c}</option>)}</select></label>
+            <label>분류<select value={editor.category} onChange={(e) => set('category', e.target.value)}>{['자유', '질문', '방송 후기', '팁 공유', '상품 추천', ...(store.moderator ? ['공지'] : [])].map((c) => <option key={c}>{c}</option>)}</select></label>
             <label>제목<input required value={editor.title} onChange={(e) => set('title', e.target.value)} maxLength={120} /></label>
             <label>내용<textarea required rows={10} value={editor.body} onChange={(e) => set('body', e.target.value)} maxLength={10000} placeholder="방송 후기, 궁금한 점, 도움이 된 팁을 자유롭게 나눠주세요. 개인정보와 타인 비방은 삼가 주세요." /></label>
           </>

@@ -68,3 +68,47 @@ html.app-ready .seo-fallback{display:none}
 
 /* 그리드 칸 안의 가로 스크롤 요소(모바일 탭·표)가 칸을 밀어내 화면이 좌우로 넘치지 않게 */
 .ai-layout>*,.settings-grid>*,.admin-two>*,.dashboard-bottom>*,.account-settings>*,.account-secondary>*{min-width:0}
+
+/* ───────── v7 점검 (2026-12-25) ───────── */
+/* 강의 화면: 탭 줄(노트·Q&A·자료)이 길면 모바일에서 본문 칸이 화면 오른쪽으로 밀려 잘리던 문제 */
+.lesson-layout>*,.dash-two>*,.path-head>div,.info-note>span{min-width:0}
+.info-note code{word-break:break-all}
+/* 학습 경로 카드: 좁은 화면에서 설명이 몇 글자씩 줄바꿈되던 문제 — 버튼을 다음 줄로 내린다 */
+.path-head>div{flex:1 1 220px}
+.path-eta{display:flex}
+@media(max-width:760px){
+  .path-head{flex-wrap:wrap;align-items:flex-start}
+  .path-head>.button{flex:1 1 100%;justify-content:center}
+  .question-card h3 .text-link{white-space:normal;text-align:left}
+}
+/* 관리·학습 화면 상단의 메뉴(≡) 버튼은 사이드바가 숨는 모바일에서만 */
+@media(min-width:761px){.portal-header .mobile-menu{display:none}}
+/* 사이드바 폭이 줄어드는 구간에서 로고의 CAMPUS 배지가 잘리던 문제 */
+@media(min-width:761px) and (max-width:1200px){.sidebar-logo,.sidebar .brand{width:196px}.sidebar .brand img{width:138px}.sidebar .brand .brand-edu-label{font-size:11px;padding:4px 3px}}
+/* 공개 화면 헤더: 태블릿 폭(761~920px)에서 오른쪽 버튼이 화면 밖으로 잘리던 문제 */
+@media(min-width:761px) and (max-width:920px){
+  .header-inner{gap:14px}
+  .header-inner .brand{width:188px;gap:6px}
+  .header-inner .brand img{width:140px}
+  .header-inner .brand .brand-edu-label{font-size:11px;padding:4px 5px}
+  .header-inner nav{gap:14px;margin-left:0}
+  .header-inner nav button{font-size:13px}
+  .header-actions{gap:10px;font-size:13px}
+  .header-actions .button{padding:8px 11px;font-size:12px}
+}
+/* 참석자 목록을 펼치면 버튼 줄 안에서 넘치지 않고 아래 줄 전체를 쓴다 */
+.attendees[open]{flex:1 1 100%}
+.attendees li{overflow-wrap:anywhere}
+/* 아주 좁은 화면(360px 이하, 소형 폰)에서 칸 밖으로 밀리던 요소 정리 */
+.notif-page>*,.plan-list li,.member-summary>div{min-width:0}
+@media(max-width:380px){
+  .speed{flex-wrap:wrap}
+  .speed button{padding:5px 7px}
+  .cert-actions,.section-heading{flex-wrap:wrap}
+  .seg button{padding:6px 8px}
+  .member-summary{flex-wrap:wrap;gap:10px}
+  .member-summary p{overflow-wrap:anywhere}
+  .between{flex-wrap:wrap}
+}
+.notif-list button{grid-template-columns:auto minmax(0,1fr) auto}
+.notif-list button>span{overflow-wrap:anywhere}

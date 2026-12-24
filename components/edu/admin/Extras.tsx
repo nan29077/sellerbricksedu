@@ -1,6 +1,6 @@
 'use client';
 import { useMemo, useState } from 'react';
-import { Plus, PenLine, Trash2, HelpCircle, BarChart3, AlertTriangle, Download, Upload, Database } from 'lucide-react';
+import { Plus, PenLine, Trash2, HelpCircle, BarChart3, AlertTriangle, Download, Upload, Database, Eye, EyeOff } from 'lucide-react';
 import { useEdu } from '../../../lib/edu-store';
 import { downloadCsv } from '../../../lib/learning';
 import { Button, Empty, PageHead, Pill, ProgressBar } from '../ui';
@@ -11,12 +11,12 @@ export function AdminFaqs() {
   const list = [...data.faqs].sort((a, b) => a.position - b.position);
   return (
     <>
-      <PageHead title="FAQ 관리" sub="공개 페이지의 '자주 묻는 질문'에 표시됩니다." action={<Button small onClick={() => openModal('faq', { question: '', answer: '', position: list.length + 1, published: 1 })}><Plus size={16} /> FAQ 추가</Button>} />
+      <PageHead title="FAQ 관리" sub="공개 페이지의 '자주 묻는 질문'에 표시됩니다. 비공개로 둔 항목은 이 화면에만 보여요." action={<Button small onClick={() => openModal('faq', { question: '', answer: '', position: list.length + 1, published: 1 })}><Plus size={16} /> FAQ 추가</Button>} />
       {list.length ? list.map((f) => (
         <div className="panel faq-admin" key={f.id}>
           <div className="between"><h3><HelpCircle size={16} className="purple" /> {f.question}</h3><Pill tone={f.published ? 'good' : ''}>{f.published ? '공개' : '비공개'}</Pill></div>
           <p className="note-text">{f.answer}</p>
-          <div className="admin-actions"><Button small secondary onClick={() => openModal('faq', f)}><PenLine size={14} /> 편집</Button><Button small secondary danger onClick={async () => { if (await ask('FAQ를 삭제할까요?', undefined, { danger: true, confirmLabel: '삭제' })) perform('faq_delete', { id: f.id }, '삭제했습니다.'); }}><Trash2 size={14} /></Button></div>
+          <div className="admin-actions"><Button small secondary onClick={() => openModal('faq', f)}><PenLine size={14} /> 편집</Button><Button small secondary onClick={() => perform('faq', { ...f, published: f.published ? 0 : 1 }, f.published ? '비공개로 바꿨습니다. 공개 화면에서 숨겨져요.' : '공개했습니다.')}>{f.published ? <><EyeOff size={14} /> 비공개</> : <><Eye size={14} /> 공개</>}</Button><Button small secondary danger onClick={async () => { if (await ask('FAQ를 삭제할까요?', undefined, { danger: true, confirmLabel: '삭제' })) perform('faq_delete', { id: f.id }, '삭제했습니다.'); }}><Trash2 size={14} /></Button></div>
         </div>
       )) : <Empty title="FAQ가 없어요" icon={HelpCircle} />}
     </>

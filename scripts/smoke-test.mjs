@@ -84,7 +84,9 @@ check('체험 관리자 콘텐츠 내보내기 차단', r.status === 403);
 { const s1 = (await S.get('?stamp=1')).json.stamp; await A.call('faq', { question: '스탬프 점검', answer: '답', published: 0 });
   const s2 = (await S.get('?stamp=1')).json.stamp;
   check('변경 스탬프(가벼운 폴링) 증가', s1 && s2 && Number(s2) > Number(s1), `${s1}→${s2}`);
-  const f = (await A.get()).json.faqs; void f; }
+  const hiddenFaq = (await A.get()).json.faqs.find((x) => x.question === '스탬프 점검');
+  check('비공개 FAQ: 운영진 목록에는 보이고 교육생·비로그인에는 안 보임', !!hiddenFaq && hiddenFaq.published === 0 && !(await S.get()).json.faqs.some((x) => x.id === hiddenFaq.id) && !(await X.get()).json.faqs.some((x) => x.id === hiddenFaq?.id));
+  if (hiddenFaq) await A.call('faq_delete', { id: hiddenFaq.id }); }
 r = await S.call('settings', { pass_score: '1' });
 check('교육생이 관리자 액션 → 403', r.status === 403);
 
@@ -197,6 +199,12 @@ r = await A.call('reorder', { table: 'courses', ids: admin.courses.map((c) => c.
 check('과정 순서 저장', r.status === 200);
 r = await A.call('invite_bulk', { csv: `점검,smoke-${Date.now()}@test.com` });
 check('CSV 일괄 등록', r.status === 200 && r.json.created === 1);
+{ const em = `rev-${Date.now()}@test.com`;
+  r = await A.call('invite_bulk', { csv: `이름,이메일,기수\n${em},역순이름` });
+  const made = (await A.get()).json.users.find((u) => u.email === em);
+  check('CSV 일괄 등록: 머리글 줄은 건너뛰고 이메일·이름 순서가 바뀌어도 인식', r.status === 200 && r.json.created === 1 && r.json.results.length === 1 && made?.name === '역순이름', JSON.stringify(r.json.results)); }
+r = await A.call('reorder', { table: 'courses', ids: Array.from({ length: 501 }, (_, i) => 'x' + i) });
+check('순서 변경 501개 → 400', r.status === 400);
 r = await A.get('?export=content');
 check('콘텐츠 내보내기', r.status === 200 && Array.isArray(r.json.lessons));
 r = await A.call('member', { id: 'demo-student', status: 'active' });
@@ -342,6 +350,20 @@ check('체험 계정 탈퇴 차단', r.status === 400);
   r = await up(l);
   check('영상 스트리밍 업로드', r.status === 200 && r.json.video?.startsWith('/api/media/'), r.json.error);
   const v1 = r.json.video;
+  { // 비공개 과정의 영상·자료는 운영진만 (저장 주소를 알아도 교육생·비로그인은 받을 수 없음)
+    const asRole = (cookie) => fetch(BASE + v1, { headers: { ...(cookie ? { cookie } : {}), Range: 'bytes=0-99' } }).then((x) => x.status);
+    const st = [await asRole(jar.student), await asRole(''), await asRole(jar.admin)];
+    check('비공개 과정 영상: 교육생 404 · 비로그인 401 · 운영진 206', st[0] === 404 && st[1] === 401 && st[2] === 206, st.join('/'));
+    r = await up(l, Buffer.from('%PDF-1.4 test'), 'application/pdf', 'file', 'guide.pdf');
+    const fid = (await A.get()).json.lessonFiles.find((f) => f.lesson_id === l)?.id;
+    const fileAs = (cookie) => fetch(`${BASE}/api/media/${fid}`, { headers: cookie ? { cookie } : {} }).then((x) => x.status);
+    const f1 = [await fileAs(jar.student), await fileAs(''), await fileAs(jar.admin)];
+    check('비공개 과정 강의 자료: 교육생 404 · 비로그인 401 · 운영진 200', r.status === 200 && !!fid && f1[0] === 404 && f1[1] === 401 && f1[2] === 200, f1.join('/'));
+    await A.call('course', { id: c, title: '업로드 점검 과정', description: '', category: '입문', position: 99, published: 1 });
+    const st2 = [await asRole(jar.student), await asRole(''), await fileAs(jar.student)];
+    check('과정을 공개하면 교육생이 영상·자료를 받을 수 있음(비로그인은 계속 401)', st2[0] === 206 && st2[1] === 401 && st2[2] === 200, st2.join('/'));
+    await A.call('course', { id: c, title: '업로드 점검 과정', description: '', category: '입문', position: 99, published: 0 });
+  }
   r = await up(l, Buffer.from('x'), 'text/html');
   check('허용되지 않은 형식 업로드 거부', r.status === 400);
   r = await fetch(`${BASE}/api/upload?lessonId=${l}&kind=video&name=a.mp4`, { method: 'POST', headers: { 'Content-Type': 'video/mp4', cookie: jar.student }, body: mp4 });
@@ -482,6 +504,20 @@ check('보안 헤더(nosniff·X-Frame-Options)', r.headers.get('x-content-type-o
   const impPath = (await A.get()).json.paths.find((p) => p.id === 'imp-path');
   check('콘텐츠 가져오기: 경로의 과정 목록이 배열이 아니면 빈 목록으로', r.status === 200 && Array.isArray(impPath?.courses) && impPath.courses.length === 0);
   await A.call('path_delete', { id: 'imp-path' });
+  // 내보내기 → 가져오기 왕복: 순차 학습·수료 조건·자막이 유지되어야 한다
+  r = await A.call('content_import', { data: { courses: [{ id: 'imp-seq', title: '가져온 순차 과정', published: 0, sequential: 1, require_assignments: 1 }], lessons: [{ id: 'imp-seq-1', course_id: 'imp-seq', title: '가져온 강의', questions: [], captions: 'https://example.com/ko.vtt' }] } });
+  let imp = (await A.get()).json;
+  check('콘텐츠 가져오기: 순차 학습·수료 조건·자막 유지', r.status === 200 && imp.courses.find((x) => x.id === 'imp-seq')?.sequential === 1 && imp.courses.find((x) => x.id === 'imp-seq')?.require_assignments === 1 && imp.lessons.find((x) => x.id === 'imp-seq-1')?.captions === 'https://example.com/ko.vtt', r.json.error);
+  r = await A.call('content_import', { data: { courses: [{ id: 'imp-seq', title: '가져온 순차 과정(예전 파일)', published: 0 }], lessons: [{ id: 'imp-seq-1', course_id: 'imp-seq', title: '가져온 강의', questions: [] }] } });
+  imp = (await A.get()).json;
+  check('콘텐츠 가져오기: 예전 파일(항목 없음)은 기존 설정을 지우지 않음', r.status === 200 && imp.courses.find((x) => x.id === 'imp-seq')?.sequential === 1 && imp.lessons.find((x) => x.id === 'imp-seq-1')?.captions === 'https://example.com/ko.vtt' && imp.courses.find((x) => x.id === 'imp-seq')?.title.includes('예전 파일'));
+  r = await A.call('content_import', { data: { courses: [], assignments: [{ id: 'imp-orphan', course_id: 'no-such-course', title: '고아 과제' }] } });
+  check('콘텐츠 가져오기: 없는 과정의 과제 400', r.status === 400, r.json.error);
+  r = await A.call('content_import', { data: { courses: [{ id: 'imp-blank', title: ' ' }] } });
+  check('콘텐츠 가져오기: 제목 없는 과정 400', r.status === 400);
+  await A.call('course_delete', { id: 'imp-seq' });
+  r = await A.call('settings', { banner_link: '//evil.example.com' });
+  check('배너 링크 //외부주소 거부', r.status === 400);
   r = await fetch(BASE + '/');
   check('HSTS 헤더', (r.headers.get('strict-transport-security') || '').includes('max-age='));
 
@@ -582,6 +618,16 @@ await S.call('post_delete', { id: postId });
 await S.call('progress_reset', { courseId: data.lessons[0].course_id });
 const afterReset = (await S.get()).json.progress.filter((p) => data.lessons.some((l) => l.id === p.lesson_id && l.course_id === data.lessons[0].course_id));
 check('진도 초기화(시청·점수·응시 횟수 0)', afterReset.every((p) => p.watched === 0 && p.attempts === 0 && p.best_score === null));
+
+// ── 로그인 후 본인 확인(현재 비밀번호) 반복 실패 제한 — 계정별 15분 8회
+{ const P = client('pwcheck');
+  const inv = await A.call('invite', { name: '확인제한', email: `pw-${Date.now()}@test.com` });
+  await P.call('reset', { token: inv.json.link.split('/reset/')[1], password: 'checkpass12345' });
+  let st = 0;
+  for (let i = 0; i < 8; i++) st = (await P.call('password', { currentPassword: 'wrong-' + i, newPassword: 'checkpass67890', confirmPassword: 'checkpass67890' })).status;
+  r = await P.call('password', { currentPassword: 'checkpass12345', newPassword: 'checkpass67890', confirmPassword: 'checkpass67890' });
+  check('현재 비밀번호 8회 실패 후에는 맞는 비밀번호도 429', st === 400 && r.status === 429, `${st}/${r.status}`);
+  await A.call('member_delete', { id: inv.json.userId }); }
 
 // ── 레이트리밋 (같은 IP 의 다른 테스트에 영향을 주므로 SMOKE_RATELIMIT=1 일 때만)
 if (process.env.SMOKE_RATELIMIT === '1') {

@@ -106,7 +106,9 @@ export function downloadText(name: string, text: string, type = 'text/plain;char
   URL.revokeObjectURL(a.href);
 }
 export function downloadCsv(name: string, rows: (string | number | null | undefined)[][]) {
-  const csv = '﻿' + rows.map((r) => r.map((v) => '"' + String(v ?? '').replace(/"/g, '""') + '"').join(',')).join('\r\n');
+  // 엑셀이 수식으로 실행하지 않도록 =,+,-,@ 로 시작하는 문자열 앞에 ' 를 붙인다(숫자는 그대로)
+  const cell = (v: string | number | null | undefined) => { const t = String(v ?? ''); return typeof v === 'string' && /^[=+\-@\t\r]/.test(t) ? "'" + t : t; };
+  const csv = '﻿' + rows.map((r) => r.map((v) => '"' + cell(v).replace(/"/g, '""') + '"').join(',')).join('\r\n');
   downloadText(name, csv, 'text/csv;charset=utf-8');
 }
 

@@ -1,6 +1,6 @@
 import { first, run, batch, stmt, now, uid, HttpError } from '../db';
 import { out, str, num, canonicalOrigin, setCookie } from '../http';
-import { createSession, destroySession, encodePassword, verifyPassword, checkRateLimit, recordFailure, clearFailures, ipLimit, randomAvatar, sessionToken, isStaff, isDemo, SESSION_COOKIE, type SessionUser } from '../auth';
+import { createSession, destroySession, encodePassword, verifyPassword, checkRateLimit, recordFailure, clearFailures, ipLimit, randomAvatar, sessionToken, isStaff, isDemo, guardAttempts, failAttempt, clearAttempts, SESSION_COOKIE, type SessionUser } from '../auth';
 import { notify, notifyAdmins, logActivity, EMAIL_TYPES } from '../notify';
 import { sendMail } from '../mail';
 import { mailReady } from '../settings';
@@ -209,7 +209,9 @@ export async function password({ req, body, user }: Ctx & { user: SessionUser })
   const next = String(body.newPassword || '');
   if (next.length < 10 || next.length > 128 || next !== body.confirmPassword) throw new HttpError(400, '새 비밀번호는 10~128자이며 확인 입력과 일치해야 합니다.');
   if (account?.password) {
-    if (!(await verifyPassword(account.password, String(body.currentPassword || '')))) throw new HttpError(400, '현재 비밀번호를 확인해 주세요.');
+    await guardAttempts(user.id, 'pwcheck');
+    if (!(await verifyPassword(account.password, String(body.currentPassword || '')))) { await failAttempt(user.id, 'pwcheck'); throw new HttpError(400, '현재 비밀번호를 확인해 주세요.'); }
+    await clearAttempts(user.id, 'pwcheck');
     if (next === body.currentPassword) throw new HttpError(400, '현재 비밀번호와 다른 비밀번호를 입력해 주세요.');
   }
   await batch([
@@ -231,7 +233,8 @@ export async function withdraw({ req, body, user }: Ctx & { user: SessionUser })
   const account = await first<any>('SELECT password,email,role FROM users WHERE id=?', user.id);
   if (!account) throw new HttpError(404, '계정을 찾을 수 없습니다.');
   if (account.password) {
-    if (!(await verifyPassword(account.password, String(body.password || '')))) throw new HttpError(400, '비밀번호를 확인해 주세요.');
+    await guardAttempts(user.id, 'pwcheck');
+    if (!(await verifyPassword(account.password, String(body.password || '')))) { await failAttempt(user.id, 'pwcheck'); throw new HttpError(400, '비밀번호를 확인해 주세요.'); }
   } else if (str(body.confirm, 10) !== '탈퇴') {
     throw new HttpError(400, "확인을 위해 '탈퇴'를 입력해 주세요.");
   }
@@ -240,7 +243,7 @@ export async function withdraw({ req, body, user }: Ctx & { user: SessionUser })
     if (!others?.n) throw new HttpError(400, '마지막 최고 관리자는 탈퇴할 수 없습니다. 다른 최고 관리자를 먼저 지정해 주세요.');
   }
   await purgeUser(user.id);
-  await run('DELETE FROM login_attempts WHERE key=?', 'email:' + account.email);
+  await run('DELETE FROM login_attempts WHERE key IN (?,?,?)', 'email:' + account.email, 'pwcheck:u:' + user.id, 'mfacheck:u:' + user.id);
   await notifyAdmins('system', '회원 탈퇴', '교육생 1명이 탈퇴하여 계정과 학습 기록이 삭제되었습니다.', '/admin/members');
   return out({ ok: true }, 200, { 'Set-Cookie': setCookie(SESSION_COOKIE, '', 0, req) });
 }
@@ -269,7 +272,9 @@ export async function mfaEnable({ req, body, user }: Ctx & { user: SessionUser }
   if (!isStaff(user.role) || isDemo(user)) throw new HttpError(403, '2단계 인증은 운영진 계정에서 사용할 수 있습니다.');
   const p = await first<any>('SELECT totp_secret FROM user_profiles WHERE user_id=?', user.id);
   if (!p?.totp_secret) throw new HttpError(400, '먼저 인증 앱 등록을 시작해 주세요.');
-  if (!(await verifyTotp(p.totp_secret, str(body.code, 10)))) throw new HttpError(400, '인증 코드가 올바르지 않습니다. 앱에 표시된 6자리 숫자를 입력해 주세요.');
+  await guardAttempts(user.id, 'mfacheck');
+  if (!(await verifyTotp(p.totp_secret, str(body.code, 10)))) { await failAttempt(user.id, 'mfacheck'); throw new HttpError(400, '인증 코드가 올바르지 않습니다. 앱에 표시된 6자리 숫자를 입력해 주세요.'); }
+  await clearAttempts(user.id, 'mfacheck');
   await batch([
     stmt('UPDATE user_profiles SET totp_enabled=1 WHERE user_id=?', user.id),
     stmt('DELETE FROM sessions WHERE user_id=? AND id!=?', user.id, sessionToken(req)),
@@ -280,7 +285,9 @@ export async function mfaEnable({ req, body, user }: Ctx & { user: SessionUser }
 export async function mfaDisable({ body, user }: Ctx & { user: SessionUser }) {
   const p = await first<any>('SELECT totp_secret, totp_enabled FROM user_profiles WHERE user_id=?', user.id);
   if (!p?.totp_enabled) throw new HttpError(400, '2단계 인증을 사용하고 있지 않습니다.');
-  if (!(await verifyTotp(p.totp_secret, str(body.code, 10)))) throw new HttpError(400, '인증 코드가 올바르지 않습니다.');
+  await guardAttempts(user.id, 'mfacheck');
+  if (!(await verifyTotp(p.totp_secret, str(body.code, 10)))) { await failAttempt(user.id, 'mfacheck'); throw new HttpError(400, '인증 코드가 올바르지 않습니다.'); }
+  await clearAttempts(user.id, 'mfacheck');
   await run("UPDATE user_profiles SET totp_enabled=0, totp_secret='' WHERE user_id=?", user.id);
   await logActivity(user.id, 'mfa_disable');
   return out({ ok: true });

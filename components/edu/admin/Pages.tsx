@@ -1,7 +1,7 @@
 'use client';
 import { useState } from 'react';
 import { Plus, GraduationCap, PenLine, Trash2, Pin, Megaphone, ClipboardList, ExternalLink, Sparkles, Copy, Lock, Mail, KeyRound, Settings2, CheckCircle2, Video, Eye, EyeOff, FileText, BellRing, Search, Download, ShieldCheck } from 'lucide-react';
-import { downloadCsv } from '../../../lib/learning';
+import { downloadCsv, matchText } from '../../../lib/learning';
 import { dday, ddayLabel } from '../../../lib/insights';
 import { useEdu } from '../../../lib/edu-store';
 import { fmtShort, relTime } from '../../../lib/learning';
@@ -9,16 +9,19 @@ import { Button, Empty, PageHead, Pill, ProgressBar, Tabs } from '../ui';
 import { ContentTransfer } from './Extras';
 
 export function AdminCohorts() {
-  const { data, lessons, openModal, perform, ask, go, superAdmin } = useEdu();
+  const { data, lessons: allLessons, courses, openModal, perform, ask, go, superAdmin } = useEdu();
   const [weekAgo] = useState(() => new Date(Date.now() - 7 * 86400000).toISOString());
   if (!data) return null;
   const label: Record<string, string> = { recruiting: '모집 중', active: '교육 중', completed: '교육 종료' };
+  // 완료율은 교육생에게 공개된 과정의 강의만 기준으로
+  const lessons = allLessons.filter((l) => courses.some((c) => c.id === l.course_id && c.published));
+  const openIds = new Set(lessons.map((l) => l.id));
   const users = (data.users ?? []).filter((u) => u.role === 'student');
   const rows = [...data.cohorts.map((c) => ({ id: c.id, name: c.name, ids: (data.memberships ?? []).filter((m) => m.cohort_id === c.id).map((m) => m.user_id) })), { id: '', name: '기수 미배정', ids: users.filter((u) => !u.cohort_id).map((u) => u.id) }]
     .filter((r) => r.ids.length || r.id)
     .map((r) => {
       const us = users.filter((u) => r.ids.includes(u.id));
-      const done = (data.allProgress ?? []).filter((p) => r.ids.includes(p.user_id) && p.complete).length;
+      const done = (data.allProgress ?? []).filter((p) => r.ids.includes(p.user_id) && p.complete && openIds.has(p.lesson_id)).length;
       const active = us.filter((u) => u.last_active && u.last_active >= weekAgo).length;
       const certified = new Set((data.allCertificates ?? []).filter((x) => r.ids.includes(x.user_id)).map((x) => x.user_id)).size;
       const subs = (data.submissions ?? []).filter((s) => r.ids.includes(s.user_id)).length;
@@ -39,7 +42,7 @@ export function AdminCohorts() {
       <div className="members-grid">
         {data.cohorts.map((c) => {
           const ids = (data.memberships ?? []).filter((m) => m.cohort_id === c.id).map((m) => m.user_id);
-          const ps = (data.allProgress ?? []).filter((p) => ids.includes(p.user_id));
+          const ps = (data.allProgress ?? []).filter((p) => ids.includes(p.user_id) && openIds.has(p.lesson_id));
           const pc = ids.length && lessons.length ? Math.round((ps.filter((p) => p.complete).length / (ids.length * lessons.length)) * 100) : 0;
           const certs = (data.allCertificates ?? []).filter((x) => ids.includes(x.user_id)).length;
           return (
@@ -98,7 +101,7 @@ export function AdminAssignments() {
   if (!data) return null;
   const subs = data.submissions ?? [];
   const activeStudents = (data.users ?? []).filter((u) => u.role === 'student' && u.status === 'active').length;
-  const shown = (tab === 'submitted' ? subs.filter((s) => s.status === 'submitted') : subs).filter((s) => (aFilter === 'all' || s.assignment_id === aFilter) && (!q.trim() || (s.name || '').includes(q.trim()) || (s.email || '').includes(q.trim()) || s.body.includes(q.trim())))
+  const shown = (tab === 'submitted' ? subs.filter((s) => s.status === 'submitted') : subs).filter((s) => (aFilter === 'all' || s.assignment_id === aFilter) && matchText(q, s.name, s.email, s.body))
     .sort((a, b) => tab === 'submitted' ? a.created.localeCompare(b.created) : b.created.localeCompare(a.created));
   const remind = async (id: string, title: string) => { if (!(await ask(`'${title}' 미제출 교육생에게 알림을 보낼까요?`, '승인된 교육생 중 아직 제출하지 않은 사람에게만 전송됩니다.'))) return; try { const r = await act('assignment_remind', { id }); setToast(`${r.count}명에게 제출 안내를 보냈습니다.`); } catch (e: any) { setToast(e.message, 'error'); } };
   const tone = { submitted: 'warn', passed: 'good', revise: 'bad' } as const;
@@ -244,8 +247,8 @@ export function AdminSettings() {
           <label className="check-label"><input type="checkbox" name="auto_approve" defaultChecked={s.auto_approve === '1'} /><span>이메일 가입 즉시 승인 (끄면 관리자 승인 후 학습 가능)</span></label>
           <label className="check-label"><input type="checkbox" name="oauth_auto_approve" defaultChecked={s.oauth_auto_approve === '1'} /><span>카카오·네이버 가입 즉시 승인</span></label>
           <label className="check-label"><input type="checkbox" name="demo_mode" defaultChecked={s.demo_mode !== '0'} /><span>체험 계정 허용 (교육생·최고 관리자 체험 버튼)</span></label>
-          {s.demo_mode !== '0' && <div className="info-note warn">체험 계정이 켜져 있으면 <b>누구나 관리자 화면을 둘러볼 수 있습니다</b>(저장·삭제는 불가, 회원 이메일은 가림). 운영 사이트에서는 꺼 두세요.</div>}
-          {s.env_managed && <div className="info-note"><KeyRound size={15} /> 서버 환경 변수로 관리 중인 항목: <code>{s.env_managed}</code> — 이 화면에서 바꿔도 적용되지 않습니다.</div>}
+          {s.demo_mode !== '0' && <div className="info-note warn"><span>체험 계정이 켜져 있으면 <b>누구나 관리자 화면을 둘러볼 수 있습니다</b>(저장·삭제는 불가, 회원 이메일은 가림). 운영 사이트에서는 꺼 두세요.</span></div>}
+          {s.env_managed && <div className="info-note"><KeyRound size={15} /><span>서버 환경 변수로 관리 중인 항목: <code>{s.env_managed}</code> — 이 화면에서 바꿔도 적용되지 않습니다.</span></div>}
           <h4>카카오 로그인 {data.oauth.kakao ? <Pill tone="good">연결됨</Pill> : <Pill>미연결</Pill>}</h4>
           <label>REST API 키<input name="kakao_client" defaultValue={s.kakao_client || ''} placeholder="카카오 개발자 콘솔 › 앱 키 › REST API 키" /></label>
           <label>Client Secret<input name="kakao_secret" type="password" autoComplete="off" placeholder={s.has_kakao_secret === '1' ? '저장됨 · 변경 시에만 입력' : '카카오 로그인 › 보안 › Client Secret'} /></label>
@@ -273,7 +276,7 @@ export function AdminSettings() {
           <label>발신 주소<input name="mail_from" defaultValue={s.mail_from || ''} placeholder="셀러브릭스 캠퍼스 <campus@yourdomain.com>" /></label>
           <label className="check-label"><input type="checkbox" name="mail_notify" defaultChecked={s.mail_notify !== '0'} /><span>주요 알림(답변·과제·공지·일정·수료)을 메일로도 보내기 — 교육생이 알림 화면에서 종류별로 끌 수 있어요</span></label>
           <label>사이트 주소 (메일 속 링크)<input name="site_origin" defaultValue={s.site_origin || ''} placeholder={origin} /></label>
-          <div className="info-note"><KeyRound size={15} /> 수료증 공개 확인 주소: <code>{origin}/verify</code></div>
+          <div className="info-note"><KeyRound size={15} /><span>수료증 공개 확인 주소: <code>{origin}/verify</code></span></div>
         </div>
         <div className="panel">
           <h3><Megaphone size={22} /> 사이트 상단 공지 배너</h3>
@@ -296,7 +299,7 @@ export function AdminSettings() {
           <label>시행일<input name="policy_date" type="date" defaultValue={s.policy_date || ''} /></label>
           <label>이용약관 전문 (선택)<textarea name="terms_text" rows={5} defaultValue={s.terms_text || ''} placeholder="비워 두면 기본 이용약관을 사용합니다." /></label>
           <label>개인정보처리방침 전문 (선택)<textarea name="privacy_text" rows={5} defaultValue={s.privacy_text || ''} placeholder="비워 두면 기본 개인정보처리방침을 사용합니다." /></label>
-          <div className="info-note"><a className="text-link" href="/terms" target="_blank" rel="noopener">이용약관 보기</a> · <a className="text-link" href="/privacy" target="_blank" rel="noopener">개인정보처리방침 보기</a> — 기본 문안은 참고용 템플릿입니다. 실제 운영 전에 법률 검토를 받으세요.</div>
+          <div className="info-note"><span><a className="text-link" href="/terms" target="_blank" rel="noopener">이용약관 보기</a> · <a className="text-link" href="/privacy" target="_blank" rel="noopener">개인정보처리방침 보기</a> — 기본 문안은 참고용 템플릿입니다. 실제 운영 전에 법률 검토를 받으세요.</span></div>
         </div>
         <div className="panel">
           <h3><BellRing size={22} /> 자동 알림·정리</h3>

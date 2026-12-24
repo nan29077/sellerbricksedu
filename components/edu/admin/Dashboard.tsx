@@ -67,7 +67,7 @@ export function AdminDashboard() {
       </div>
 
       {(() => {
-        const risk = atRisk(users, lessons.length, nowMs);
+        const risk = atRisk(users, lessons.filter((l) => courses.some((c) => c.id === l.course_id && c.published)).length, nowMs);
         const hard = Object.entries(data.quizStats ?? {}).filter(([, s]) => s.attempts >= 3).map(([id, s]) => ({ lesson: lessons.find((l) => l.id === id), rate: Math.round((s.passed / s.attempts) * 100), s })).filter((x) => x.lesson).sort((a, b) => a.rate - b.rate).slice(0, 5);
         return (
           <div className="admin-two">
