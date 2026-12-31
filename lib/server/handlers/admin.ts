@@ -62,7 +62,7 @@ export async function assignCohort({ body }: AuthedCtx) {
   await batch(
     list.map((u) =>
       cohortId
-        ? stmt('INSERT INTO memberships (user_id,cohort_id) VALUES (?,?) ON CONFLICT(user_id) DO UPDATE SET cohort_id=excluded.cohort_id', u, cohortId)
+        ? stmt('INSERT INTO memberships (user_id,cohort_id) SELECT id,? FROM users WHERE id=? ON CONFLICT(user_id) DO UPDATE SET cohort_id=excluded.cohort_id', cohortId, u)
         : stmt('DELETE FROM memberships WHERE user_id=?', u),
     ),
   );
@@ -76,11 +76,12 @@ export async function member({ body, user }: AuthedCtx) {
   if (targets.includes(user.id)) throw new HttpError(400, '현재 관리자 계정은 변경할 수 없습니다.');
   if (body.status) {
     if (!['active', 'pending', 'suspended'].includes(body.status)) throw new HttpError(400, '잘못된 상태입니다.');
-    const before = (await Promise.all(chunks(targets).map((part) => all<any>(`SELECT id,status,name FROM users WHERE id IN (${part.map(() => '?').join(',')})`, ...part)))).flat();
-    await batch(targets.map((id) => stmt("UPDATE users SET status=? WHERE id=? AND role='student'", body.status, id)));
+    const before = (await Promise.all(chunks(targets).map((part) => all<any>(`SELECT id,status,role FROM users WHERE id IN (${part.map(() => '?').join(',')})`, ...part)))).flat().filter((u) => u.role === 'student');
+    if (!before.length) throw new HttpError(400, '상태를 바꿀 교육생이 없습니다. 운영진의 상태는 바꿀 수 없어요.');
+    await batch(before.map(({ id }) => stmt("UPDATE users SET status=? WHERE id=? AND role='student'", body.status, id)));
     const approved = before.filter((u) => u.status === 'pending' && body.status === 'active').map((u) => u.id);
     if (approved.length) await notify(approved, 'approval', '교육 계정이 승인되었습니다', '지금 바로 나의 강의실에서 학습을 시작하세요.', '/learn');
-    await logActivity(user.id, 'member_status', `${targets.length}명 → ${body.status}`);
+    await logActivity(user.id, 'member_status', `${before.length}명 → ${body.status}`);
   }
   if (body.role) {
     if (!['student', 'admin', 'manager'].includes(body.role)) throw new HttpError(400, '잘못된 역할입니다.');
@@ -293,6 +294,15 @@ export async function lessonDelete({ body, user }: AuthedCtx) {
   return out({ ok: true });
 }
 /** JSON 배열로 강의 일괄 등록 */
+/** 가져오기 JSON 의 목록을 확인한다 — 배열이 아니거나 빈 항목(null 등)이 섞이거나 한도를 넘으면 어디가 문제인지 알려준다 */
+function importList(v: unknown, label: string, max: number): any[] {
+  if (v === undefined || v === null) return [];
+  if (!Array.isArray(v)) throw new HttpError(400, `${label} 목록이 배열 형식이 아닙니다.`);
+  if (v.length > max) throw new HttpError(400, `${label}은(는) 한 번에 ${max}개까지 가져올 수 있어요. 나눠서 가져와 주세요.`);
+  v.forEach((x, i) => { if (!x || typeof x !== 'object' || Array.isArray(x)) throw new HttpError(400, `${label} ${i + 1}번 항목의 형식을 확인해 주세요.`); });
+  return v;
+}
+
 export async function lessonsImport({ body }: AuthedCtx) {
   const courseId = str(body.course_id, 100);
   if (!(await first('SELECT id FROM courses WHERE id=?', courseId))) throw new HttpError(404, '과정을 찾을 수 없습니다.');
@@ -304,7 +314,7 @@ export async function lessonsImport({ body }: AuthedCtx) {
     throw new HttpError(400, '강의 목록 JSON 배열을 확인해 주세요.');
   }
   const start = (await first<{ m: number }>('SELECT COALESCE(MAX(position),0) AS m FROM lessons WHERE course_id=?', courseId))?.m || 0;
-  const statements = items.slice(0, 100).map((it, i) => {
+  const statements = importList(items, '강의', 100).map((it, i) => {
     const title = str(it.title, 120);
     if (!title) throw new HttpError(400, `${i + 1}번째 항목에 제목이 없습니다.`);
     const duration = Math.max(1, num(it.duration, 600) || 600);
@@ -512,6 +522,7 @@ export async function eventRemind({ body }: AuthedCtx) {
   const id = str(body.id, 100);
   const ev = await first<any>('SELECT * FROM events WHERE id=?', id);
   if (!ev) throw new HttpError(404, '일정을 찾을 수 없습니다.');
+  if (String(ev.ends || ev.starts) < new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 16)) throw new HttpError(400, '이미 끝난 일정에는 시작 알림을 보낼 수 없어요.');
   const ids = (await all<{ user_id: string }>('SELECT user_id FROM event_rsvps WHERE event_id=?', id)).map((r) => r.user_id);
   await notify(ids, 'event', `곧 시작: ${ev.title}`, `${ev.starts.replace('T', ' ')}${ev.link ? ' · 링크: ' + ev.link : ''}`, '/learn/events');
   return out({ ok: true, count: ids.length });
@@ -645,6 +656,9 @@ function pathCourses(raw: unknown): string[] {
 export async function importContent({ body, user }: AuthedCtx) {
   let data: any;
   try { data = typeof body.data === 'string' ? JSON.parse(body.data) : body.data; if (!data || !Array.isArray(data.courses)) throw 0; } catch { throw new HttpError(400, '내보내기 JSON 형식을 확인해 주세요.'); }
+  data = { ...data, courses: importList(data.courses, '과정', 200), lessons: importList(data.lessons, '강의', 1000), assignments: importList(data.assignments, '과제', 300), faqs: importList(data.faqs, 'FAQ', 200), paths: importList(data.paths, '학습 경로', 100) };
+  data.faqs.forEach((f: any, i: number) => { if (!str(f.question, 300)) throw new HttpError(400, `FAQ ${i + 1}번에 질문이 없습니다.`); });
+  data.paths.forEach((p: any, i: number) => { if (!str(p.title, 120)) throw new HttpError(400, `학습 경로 ${i + 1}번에 제목이 없습니다.`); });
   const sts: D1PreparedStatement[] = [];
   // 검증: 강의의 과정이 가져오는 데이터 또는 기존 DB에 있어야 하고, 확인 문제·영상 주소 형식이 맞아야 한다
   const known = new Set<string>([...data.courses.map((c: any) => String(c.id || '')), ...(await all<{ id: string }>('SELECT id FROM courses')).map((c) => c.id)]);

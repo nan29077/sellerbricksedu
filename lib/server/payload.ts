@@ -57,7 +57,7 @@ export async function buildPayload(user: SessionUser | null) {
     learners: Number(enrolled.find((r) => r.course_id === c.id)?.count || 0),
   }));
   const reviews = await all(
-    'SELECT reviews.*, users.name, COALESCE(user_profiles.avatar,0) AS avatar FROM reviews JOIN users ON users.id=reviews.user_id LEFT JOIN user_profiles ON user_profiles.user_id=users.id ORDER BY reviews.created DESC LIMIT 200',
+    'SELECT reviews.*, users.name, COALESCE(user_profiles.avatar,0) AS avatar FROM reviews JOIN users ON users.id=reviews.user_id LEFT JOIN user_profiles ON user_profiles.user_id=users.id' + (admin ? '' : ' JOIN courses ON courses.id=reviews.course_id AND courses.published=1') + ' ORDER BY reviews.created DESC LIMIT 200',
   );
   const announcements = user
     ? await all(

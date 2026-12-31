@@ -8,8 +8,8 @@ export async function question({ body, user }: AuthedCtx) {
   const text = str(body.body, 5000);
   if (!text) throw new HttpError(400, '질문을 입력해 주세요.');
   const lessonId = body.lessonId ? str(body.lessonId, 100) : null;
-  const lesson = lessonId ? await first<any>('SELECT title FROM lessons WHERE id=?', lessonId) : null;
-  if (lessonId && !lesson) throw new HttpError(404, '강의를 찾을 수 없습니다.');
+  const lesson = lessonId ? await first<any>('SELECT lessons.title, courses.published FROM lessons JOIN courses ON courses.id=lessons.course_id WHERE lessons.id=?', lessonId) : null;
+  if (lessonId && (!lesson || (!lesson.published && user.role === 'student'))) throw new HttpError(404, '강의를 찾을 수 없습니다.');
   await userLimit(user, 'question', 15);
   await run('INSERT INTO messages (id,user_id,lesson_id,body,created,public) VALUES (?,?,?,?,?,?)', uid(), user.id, lessonId, text, now(), body.isPublic === undefined ? 1 : bool(body.isPublic));
   await notifyAdmins('question', `새 질문: ${lesson?.title || '학습 문의'}`, text.slice(0, 120), '/admin/questions');
@@ -56,7 +56,7 @@ export async function vote({ body, user }: AuthedCtx) {
   if (!m || (!m.public && m.user_id !== user.id)) throw new HttpError(404, '질문을 찾을 수 없습니다.');
   const voted = await first('SELECT 1 FROM question_votes WHERE message_id=? AND user_id=?', id, user.id);
   if (voted) await run('DELETE FROM question_votes WHERE message_id=? AND user_id=?', id, user.id);
-  else await run('INSERT INTO question_votes (message_id,user_id) VALUES (?,?)', id, user.id);
+  else await run('INSERT OR IGNORE INTO question_votes (message_id,user_id) VALUES (?,?)', id, user.id);
   return out({ ok: true, voted: !voted });
 }
 
@@ -160,6 +160,6 @@ export async function like({ body, user }: AuthedCtx) {
   if (!(await first('SELECT 1 FROM posts WHERE id=?', id))) throw new HttpError(404, '게시글을 찾을 수 없습니다.');
   const liked = await first('SELECT 1 FROM post_likes WHERE post_id=? AND user_id=?', id, user.id);
   if (liked) await run('DELETE FROM post_likes WHERE post_id=? AND user_id=?', id, user.id);
-  else await run('INSERT INTO post_likes (post_id,user_id) VALUES (?,?)', id, user.id);
+  else await run('INSERT OR IGNORE INTO post_likes (post_id,user_id) VALUES (?,?)', id, user.id);
   return out({ ok: true, liked: !liked });
 }

@@ -121,3 +121,8 @@ export function downloadCsv(name: string, rows: (string | number | null | undefi
 
 /** 검색어 포함 여부 — 앞뒤 공백 무시, 영문 대소문자 무시 */
 export const matchText = (q: string, ...fields: (string | null | undefined)[]) => { const k = q.trim().toLowerCase(); return !k || fields.some((f) => (f || '').toLowerCase().includes(k)); };
+
+/** 클립보드 복사 — 권한이 없거나 지원하지 않으면 false (호출한 쪽에서 내용을 직접 보여준다) */
+export async function copyText(text: string): Promise<boolean> {
+  try { if (!navigator.clipboard) return false; await navigator.clipboard.writeText(text); return true; } catch { return false; }
+}

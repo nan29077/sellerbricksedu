@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react';
 import { Search, Download, KeyRound, Trash2, ShieldCheck, CheckSquare, Square, UserPlus, Copy, BellRing, StickyNote, Shield, Upload } from 'lucide-react';
 import { useEdu } from '../../../lib/edu-store';
 import { ROLES } from '../../../lib/constants';
-import { downloadCsv, fmtLong, fmtShort, relTime, kstDay, matchText } from '../../../lib/learning';
+import { downloadCsv, fmtLong, fmtShort, relTime, kstDay, matchText, copyText } from '../../../lib/learning';
 import { Button, CharacterAvatar, Empty, PageHead, Pill, ProgressBar, Tabs, statusLabel, statusTone, useLimit } from '../ui';
 import type { AdminUser } from '../../../lib/types';
 
@@ -71,7 +71,7 @@ export function AdminMembers({ report = false }: { report?: boolean }) {
           <Button small onClick={() => perform('member', { ids, status: 'active' }, `${ids.length}명을 승인했습니다.`).then(() => setSelected(new Set()))}>승인</Button>
           <Button small secondary onClick={() => openModal('nudge', { ids, title: '', body: '', link: '/learn' })}><BellRing size={14} /> 알림 보내기</Button>
           <select aria-label="선택 교육생 기수 배정" defaultValue="" onChange={(e) => { if (e.target.value !== '') perform('assign_cohort', { userIds: ids, cohortId: e.target.value === 'none' ? '' : e.target.value }, '기수를 배정했습니다.').then(() => setSelected(new Set())); }}><option value="" disabled>기수 배정…</option><option value="none">미배정</option>{data.cohorts.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
-          <Button small secondary onClick={() => perform('member', { ids, status: 'suspended' }, '이용을 중지했습니다.').then(() => setSelected(new Set()))}>이용 중지</Button>
+          <Button small secondary onClick={async () => { if (await ask(`선택한 ${ids.length}명의 이용을 중지할까요?`, '이용이 중지된 교육생은 로그인할 수 없어요. 학습 기록은 그대로 남고, 언제든 다시 승인할 수 있습니다.', { danger: true, confirmLabel: '이용 중지' })) perform('member', { ids, status: 'suspended' }, '이용을 중지했습니다.').then(() => setSelected(new Set())); }}>이용 중지</Button>
           <button className="text-link" onClick={() => setSelected(new Set())}>선택 해제</button>
         </div>
       )}
@@ -117,7 +117,7 @@ export function AdminMembers({ report = false }: { report?: boolean }) {
                 {!report && !staff && <>
                   {u.status === 'pending' && <Button small onClick={() => perform('member', { id: u.id, status: 'active' }, `${u.name}님을 승인했습니다.`)}>승인</Button>}
                   <Button secondary small title="알림 보내기" onClick={() => openModal('nudge', { ids: [u.id], title: '', body: '', link: '/learn', name: u.name })}><BellRing size={14} /></Button>
-                  {superAdmin && <Button secondary small title="비밀번호 재설정 링크" onClick={async () => { try { const r = await act('reset_link', { userId: u.id }); await navigator.clipboard?.writeText(r.link); setToast('재설정 링크를 복사했습니다. 교육생에게 전달해 주세요. (24시간 유효)'); } catch (e: any) { setToast(e.message, 'error'); } }}><KeyRound size={14} /></Button>}
+                  {superAdmin && <Button secondary small title="비밀번호 재설정 링크" onClick={async () => { try { const r = await act('reset_link', { userId: u.id }); if (await copyText(r.link)) setToast('재설정 링크를 복사했습니다. 교육생에게 전달해 주세요. (24시간 유효)'); else setToast('자동 복사가 되지 않았어요. 이 링크를 전달해 주세요: ' + r.link, 'info'); } catch (e: any) { setToast(e.message, 'error'); } }}><KeyRound size={14} /></Button>}
                   {superAdmin && <Button secondary small title="운영 관리자로 지정" onClick={async () => { if (await ask(`${u.name}님을 운영 관리자로 지정할까요?`, '교육 운영 기능을 사용할 수 있게 됩니다. (연동 설정·삭제·권한 변경은 제외)')) perform('member', { id: u.id, role: 'manager' }, '운영 관리자로 지정했습니다.'); }}><ShieldCheck size={14} /></Button>}
                   {superAdmin && <Button secondary small danger title="삭제" onClick={async () => { if (await ask(`${u.name}님의 계정을 삭제할까요?`, '학습 기록, 노트, 질문이 모두 삭제되며 복구할 수 없습니다.', { danger: true, confirmLabel: '삭제' })) perform('member_delete', { id: u.id }, '계정을 삭제했습니다.'); }}><Trash2 size={14} /></Button>}
                 </>}
@@ -125,7 +125,7 @@ export function AdminMembers({ report = false }: { report?: boolean }) {
                 {data.demo && data.needsAdmin && !u.id.startsWith('demo-') && u.role !== 'admin' && <Button small onClick={async () => { if (await ask(`${u.name}님을 최고 관리자로 지정할까요?`, '실제 최고 관리자가 아직 없어 최초 1회만 지정할 수 있어요. 지정 후 그 계정으로 로그인해 체험 계정을 꺼 주세요.')) perform('bootstrap_admin', { id: u.id }, '최고 관리자로 지정했습니다. 해당 계정으로 로그인해 주세요.'); }}><ShieldCheck size={14} /> 최고 관리자로 지정</Button>}
                 {staff && superAdmin && !isMe && <Button secondary small danger title="계정 삭제" onClick={async () => { if (await ask(`${u.name}님의 운영진 계정을 삭제할까요?`, undefined, { danger: true, confirmLabel: '삭제' })) perform('member_delete', { id: u.id }, '계정을 삭제했습니다.'); }}><Trash2 size={14} /></Button>}
               </div>
-              {reset && superAdmin && <div className="info-note small"><KeyRound size={13} /> {RESET_LABEL[reset.kind || 'request'] || '재설정 링크'} · {new Date(reset.expires).toLocaleString('ko-KR')}까지 <button className="text-link" onClick={() => { navigator.clipboard?.writeText(`${location.origin}/reset/${reset.token}`); setToast('재설정 링크를 복사했습니다.'); }}><Copy size={12} /> 링크 복사</button></div>}
+              {reset && superAdmin && <div className="info-note small"><KeyRound size={13} /> {RESET_LABEL[reset.kind || 'request'] || '재설정 링크'} · {new Date(reset.expires).toLocaleString('ko-KR')}까지 <button className="text-link" onClick={async () => { const link = `${location.origin}/reset/${reset.token}`; if (await copyText(link)) setToast('재설정 링크를 복사했습니다.'); else setToast('자동 복사가 되지 않았어요. 이 링크를 전달해 주세요: ' + link, 'info'); }}><Copy size={12} /> 링크 복사</button></div>}
             </div>
           );
         })}

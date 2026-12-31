@@ -49,6 +49,9 @@ interface Store {
 
 const Ctx = createContext<Store | null>(null);
 
+/** 연결이 끊기면 브라우저가 영어 오류(Failed to fetch)를 주므로 안내 문구로 바꾼다 */
+const offline = () => { throw Error('인터넷 연결이 불안정해요. 연결을 확인한 뒤 다시 시도해 주세요.'); };
+
 /** '/learn/' 처럼 끝에 / 가 붙은 주소도 같은 화면으로 */
 const cleanPath = (p: string) => (p.length > 1 ? p.replace(/\/+$/, '') || '/' : p);
 
@@ -71,6 +74,9 @@ export function EduProvider({ children }: { children: ReactNode }) {
   const dataRef = useRef<Payload | null>(null);
   useEffect(() => { dataRef.current = data; }, [data]);
   const modalInitial = useRef<string>('');
+  const urlRef = useRef('/');
+  /** 뒤로 가기에서 닫을 창이 있으면 닫고 true */
+  const backRef = useRef<() => boolean>(() => false);
 
   const setToast = useCallback((t: string | ToastState, tone: 'success' | 'error' | 'info' = 'success') => {
     if (!t) return setToastState(null);
@@ -86,7 +92,7 @@ export function EduProvider({ children }: { children: ReactNode }) {
     const fetchOnce = async (): Promise<Payload | undefined> => {
       setRefreshing(true);
       try {
-        const r = await fetch('/api/edu', { cache: 'no-store', credentials: 'same-origin', headers: etag.current ? { 'If-None-Match': etag.current } : {} });
+        const r = await fetch('/api/edu', { cache: 'no-store', credentials: 'same-origin', headers: etag.current ? { 'If-None-Match': etag.current } : {} }).catch(offline);
         if (r.status === 304) { lastFull.current = Date.now(); return dataRef.current ?? undefined; } // 변경 없음
         const j: any = await r.json();
         if (!r.ok) throw Error(j.error);
@@ -130,7 +136,11 @@ export function EduProvider({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- 초기 경로는 클라이언트에서만 알 수 있음
     setPath(cleanPath(location.pathname));
     load();
+    urlRef.current = location.pathname + location.search;
     const fn = () => {
+      // 창이 열려 있으면 뒤로 가기는 화면 이동 대신 창 닫기로 처리한다(휴대폰 뒤로 버튼에서 작성 내용이 다른 화면 위에 남지 않게)
+      if (backRef.current()) { history.pushState({}, '', urlRef.current); return; }
+      urlRef.current = location.pathname + location.search;
       setPath(cleanPath(location.pathname));
       setMobile(false);
     };
@@ -153,8 +163,10 @@ export function EduProvider({ children }: { children: ReactNode }) {
   }, [toast]);
 
   const go = useCallback((p: string, opts?: { replace?: boolean }) => {
-    if (opts?.replace) history.replaceState({}, '', p);
+    // 지금 보고 있는 주소로 다시 이동하면 방문 기록을 겹쳐 쌓지 않는다
+    if (opts?.replace || p === location.pathname + location.search) history.replaceState({}, '', p);
     else history.pushState({}, '', p);
+    urlRef.current = p;
     setPath(p);
     setMobile(false);
     window.scrollTo({ top: 0 });
@@ -164,7 +176,7 @@ export function EduProvider({ children }: { children: ReactNode }) {
     async (action: string, extra: any = {}, quiet = false) => {
       if (!quiet) setBusy(true);
       try {
-        const r = await fetch('/api/edu', { method: 'POST', credentials: 'same-origin', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, ...extra }) });
+        const r = await fetch('/api/edu', { method: 'POST', credentials: 'same-origin', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, ...extra }) }).catch(offline);
         const j: any = await r.json().catch(() => ({ error: '응답을 읽지 못했습니다.' }));
         if (!r.ok) throw Error(j.error || `요청 실패 (${r.status})`);
         if (!quiet && !['ai', 'quiz', 'logout'].includes(action)) await load();
@@ -209,7 +221,7 @@ export function EduProvider({ children }: { children: ReactNode }) {
   }, []);
   /** 편집 중인 내용이 있으면 확인 후 닫기 */
   const closeModal = useCallback(async () => {
-    const editable = ['course', 'lesson', 'post', 'announcement', 'assignment', 'event', 'path', 'faq', 'cohort', 'channel', 'reply', 'import', 'nudge'];
+    const editable = ['course', 'lesson', 'post', 'announcement', 'assignment', 'event', 'path', 'faq', 'cohort', 'channel', 'reply', 'import', 'nudge', 'review_submission', 'invite', 'invite_bulk', 'content_import'];
     if (modal && editable.includes(modal.type) && modalInitial.current && JSON.stringify(editor) !== modalInitial.current) {
       if (!(await ask('작성 중인 내용을 닫을까요?', '저장하지 않은 변경 사항이 사라집니다.', { danger: true, confirmLabel: '닫기' }))) return;
     }
@@ -226,6 +238,14 @@ export function EduProvider({ children }: { children: ReactNode }) {
     };
     window.addEventListener('keydown', fn);
     return () => window.removeEventListener('keydown', fn);
+  }, [confirm, modal, closeModal]);
+
+  useEffect(() => {
+    backRef.current = () => {
+      if (confirm) { confirm.resolve(false); setConfirm(null); return true; }
+      if (modal) { void closeModal(); return true; }
+      return false;
+    };
   }, [confirm, modal, closeModal]);
 
   const user = data?.user ?? null;

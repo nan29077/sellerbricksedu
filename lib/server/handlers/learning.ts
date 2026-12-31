@@ -98,7 +98,8 @@ export async function progress({ body, user, settings }: AuthedCtx) {
   try { const qs = JSON.parse(lesson.questions || '[]'); noQuiz = !Array.isArray(qs) || qs.length === 0; } catch { /* 형식 오류는 퀴즈 있음으로 취급 */ }
   const complete = watched >= lesson.duration * ratio && (noQuiz || (p.score ?? -1) >= pass) ? 1 : 0;
   await batch([
-    stmt('UPDATE progress SET position=?,watched=?,updated=? WHERE user_id=? AND lesson_id=?', position, watched, now(), user.id, lesson.id),
+    // 챕터 이동처럼 위치만 저장할 때(delta 0)는 시청 상한의 기준 시각을 그대로 둔다
+    stmt('UPDATE progress SET position=?,watched=?,updated=? WHERE user_id=? AND lesson_id=?', position, watched, delta > 0 ? now() : p.updated, user.id, lesson.id),
     ...(delta > 0 ? [stmt('INSERT INTO learning_days (user_id,day,seconds,completed) VALUES (?,?,?,0) ON CONFLICT(user_id,day) DO UPDATE SET seconds=learning_days.seconds+excluded.seconds', user.id, kstDay(), delta)] : []),
   ]);
   if (complete && !p.complete) await markComplete(user.id, lesson, p, complete);
@@ -108,14 +109,15 @@ export async function progress({ body, user, settings }: AuthedCtx) {
 export async function bookmark({ body, user }: AuthedCtx) {
   const lesson = await publishedLesson(str(body.lessonId, 100));
   const p = await ensureProgress(user.id, lesson.id);
-  await run('UPDATE progress SET bookmark=?,updated=? WHERE user_id=? AND lesson_id=?', p.bookmark ? 0 : 1, now(), user.id, lesson.id);
+  // updated 는 시청 시간 상한 계산의 기준이므로 책갈피·노트 저장으로는 바꾸지 않는다(바꾸면 노트를 쓰며 본 시간이 깎인다)
+  await run('UPDATE progress SET bookmark=? WHERE user_id=? AND lesson_id=?', p.bookmark ? 0 : 1, user.id, lesson.id);
   return out({ ok: true, bookmark: p.bookmark ? 0 : 1 });
 }
 
 export async function note({ body, user }: AuthedCtx) {
   const lesson = await publishedLesson(str(body.lessonId, 100));
   await ensureProgress(user.id, lesson.id);
-  await run('UPDATE progress SET note=?,updated=? WHERE user_id=? AND lesson_id=?', String(body.note ?? '').slice(0, 10000), now(), user.id, lesson.id);
+  await run('UPDATE progress SET note=? WHERE user_id=? AND lesson_id=?', String(body.note ?? '').slice(0, 10000), user.id, lesson.id);
   return out({ ok: true });
 }
 
@@ -150,12 +152,13 @@ export async function quiz({ body, user, settings }: AuthedCtx) {
   const passed = score >= pass;
   const complete = passed ? 1 : p.complete;
   if (reading && complete && !p.complete) await run('UPDATE progress SET watched=? WHERE user_id=? AND lesson_id=?', lesson.duration, user.id, lesson.id);
-  await batch([
+  // 확인 문제가 없는 강의의 '학습 완료'는 응시가 아니므로 점수·응시 기록·퀴즈 통계에 남기지 않는다
+  if (qs.length) await batch([
     stmt('UPDATE progress SET score=?,best_score=?,attempts=attempts+1,updated=? WHERE user_id=? AND lesson_id=?', score, best, now(), user.id, lesson.id),
     stmt('INSERT INTO quiz_attempts (id,user_id,lesson_id,answers,score,passed,created) VALUES (?,?,?,?,?,?,?)', uid(), user.id, lesson.id, JSON.stringify(answers), score, passed ? 1 : 0, now()),
   ]);
   await markComplete(user.id, lesson, p, complete);
-  await logActivity(user.id, 'quiz', `${lesson.title} ${score}점`);
+  if (qs.length) await logActivity(user.id, 'quiz', `${lesson.title} ${score}점`);
   // 정답·해설은 통과한 뒤(또는 이미 완료한 강의)에만 공개해 '찍고 정답 보기'를 막는다
   const reveal = settings.quiz_reveal === 'always' || passed || !!p.complete;
   return out({
@@ -196,11 +199,9 @@ export async function rsvp({ body, user }: AuthedCtx) {
     await run('DELETE FROM event_rsvps WHERE event_id=? AND user_id=?', id, user.id);
     return out({ ok: true, going: false });
   }
-  if (ev.capacity > 0) {
-    const n = await first<{ n: number }>('SELECT COUNT(*) AS n FROM event_rsvps WHERE event_id=?', id);
-    if ((n?.n || 0) >= ev.capacity) throw new HttpError(400, '정원이 마감되었습니다.');
-  }
-  await run('INSERT INTO event_rsvps (event_id,user_id,created) VALUES (?,?,?)', id, user.id, now());
+  // 정원 확인과 신청을 한 문장으로 처리해 동시에 신청해도 정원을 넘지 않고, 두 번 눌려도 오류가 나지 않게 한다
+  const r = await run('INSERT OR IGNORE INTO event_rsvps (event_id,user_id,created) SELECT ?,?,? WHERE ?<=0 OR (SELECT COUNT(*) FROM event_rsvps WHERE event_id=?)<?', id, user.id, now(), ev.capacity || 0, id, ev.capacity || 0);
+  if (!r.meta.changes && !(await first('SELECT 1 FROM event_rsvps WHERE event_id=? AND user_id=?', id, user.id))) throw new HttpError(400, '정원이 마감되었습니다.');
   return out({ ok: true, going: true });
 }
 
@@ -230,7 +231,14 @@ export async function submit({ body, user }: AuthedCtx) {
   const existing = await first<any>('SELECT id, status FROM submissions WHERE assignment_id=? AND user_id=?', a.id, user.id);
   if (existing?.status === 'passed') throw new HttpError(400, '이미 통과한 과제입니다. 수정이 필요하면 관리자에게 문의해 주세요.');
   if (existing) await run("UPDATE submissions SET body=?,link=?,status='submitted',created=?,reviewed='' WHERE id=?", text, link, now(), existing.id);
-  else await run('INSERT INTO submissions (id,assignment_id,user_id,body,link,status,created) VALUES (?,?,?,?,?,?,?)', uid(), a.id, user.id, text, link, 'submitted', now());
+  else {
+    // 두 번 눌러 동시에 도착해도 제출물은 하나만 만든다
+    const r = await run("INSERT INTO submissions (id,assignment_id,user_id,body,link,status,created) SELECT ?,?,?,?,?,'submitted',? WHERE NOT EXISTS (SELECT 1 FROM submissions WHERE assignment_id=? AND user_id=?)", uid(), a.id, user.id, text, link, now(), a.id, user.id);
+    if (!r.meta.changes) {
+      await run("UPDATE submissions SET body=?,link=? WHERE assignment_id=? AND user_id=? AND status='submitted'", text, link, a.id, user.id);
+      return out({ ok: true });
+    }
+  }
   // 운영진 알림은 첫 제출과 보완 후 재제출 때만 (검토 대기 중 수정은 알리지 않음)
   if (!existing || existing.status === 'revise') await notifyAdmins('assignment', `과제 ${existing ? '재제출' : '제출'}: ${a.title}`, `${user.name}님이 과제를 ${existing ? '보완해 다시 ' : ''}제출했습니다.`, '/admin/assignments');
   await logActivity(user.id, 'submit', a.title);

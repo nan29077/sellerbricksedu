@@ -109,7 +109,7 @@ export function LessonPage({ lesson }: { lesson: Lesson }) {
           nextLessonId={user ? next?.id : undefined}
           onWatched={user ? onWatched : () => {}}
           onReady={(api) => { player.current = api; }}
-          onEnded={async () => { if (!user) return; await load(); setToast(canQuiz || watched >= lesson.duration * ratio ? '영상 시청을 마쳤어요. 확인 문제를 풀어보세요.' : '영상 시청을 마쳤어요.'); }}
+          onEnded={async () => { if (!user) return; await load(); setToast(lesson.questions.length && !lp.complete && (canQuiz || watched >= lesson.duration * ratio) ? '영상 시청을 마쳤어요. 확인 문제를 풀어보세요.' : '영상 시청을 마쳤어요.'); }}
         />}
         <div className="player-caption">
           <span>{course?.title} · {index + 1} / {items.length}강{lesson.section ? ` · ${lesson.section}` : ''}</span>
@@ -200,7 +200,7 @@ export function LessonPage({ lesson }: { lesson: Lesson }) {
               </div>
               {reading && !lp.complete && <div className="info-note"><Lightbulb size={17} /> {lesson.questions.length ? '영상 등록 전에는 학습 소개와 자료를 읽고 확인 문제를 통과하면 강의가 완료돼요.' : '영상 등록 전에는 학습 소개와 자료를 읽은 뒤 아래 ‘학습 완료하기’를 누르면 강의가 완료돼요.'}</div>}
               {locked && <div className="info-note"><Lock size={17} /> 이전 강의를 완료하면 확인 문제를 풀 수 있어요.</div>}
-              {!canQuiz && <div className="info-note"><Lock size={17} /> 영상의 {Math.round(ratio * 100)}% 이상을 시청하면 확인 문제를 풀 수 있어요. <ProgressBar value={Math.min(100, Math.round((watchedPct / (ratio * 100)) * 100))} small /></div>}
+              {!canQuiz && <div className="info-note"><Lock size={17} /> 영상의 {Math.round(ratio * 100)}% 이상을 시청하면 {lesson.questions.length ? '확인 문제를 풀 수 있어요.' : '강의가 완료돼요.'} <ProgressBar value={Math.min(100, Math.round((watchedPct / (ratio * 100)) * 100))} small /></div>}
               <fieldset disabled={!canQuiz || busy || locked}>
                 {lesson.questions.map((q, i) => {
                   const r = quizResult?.results[i];
@@ -225,7 +225,7 @@ export function LessonPage({ lesson }: { lesson: Lesson }) {
               {quizResult && (
                 <div className={'quiz-total ' + (quizResult.passed ? 'pass' : '')} id="quiz-result">
                   <Trophy size={21} />
-                  <b>{quizResult.score}점 · {quizResult.passed ? '학습 완료! 잘하셨어요.' : quizResult.revealed ? `${pass}점 이상이면 통과합니다. 해설을 보고 다시 도전해 보세요.` : `${pass}점 이상이면 통과합니다. 통과하면 정답과 해설을 볼 수 있어요.`}</b>
+                  <b>{lesson.questions.length ? `${quizResult.score}점 · ` : ''}{quizResult.passed ? '학습 완료! 잘하셨어요.' : quizResult.revealed ? `${pass}점 이상이면 통과합니다. 해설을 보고 다시 도전해 보세요.` : `${pass}점 이상이면 통과합니다. 통과하면 정답과 해설을 볼 수 있어요.`}</b>
                   {quizResult.passed && next && <Button small secondary onClick={() => go('/lesson/' + next.id)}>다음 강의 <ChevronRight size={15} /></Button>}
                 </div>
               )}

@@ -92,3 +92,12 @@ node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1
 - **모달 제목**: 새로 만들 때와 고칠 때 제목이 다릅니다(Modals.tsx `NEW_TITLES`/`EDIT_TITLES`, `editor.id` 유무로 구분).
 - **아이콘만 있는 버튼**에는 `title` 또는 `aria-label` 을 붙입니다(화면 낭독기·툴팁).
 - **점검 스크립트**: `smoke-test.mjs`(API 170항목), `ui-sim.mjs`(57항목 — S5: 시간대·노트 저장·모바일 목차·게시글 재시도 추가), `flow-sim.mjs`(16항목).
+
+## v9 점검 메모 (2026-12-31)
+
+- **화면 선택은 쿼리를 뺀 주소로**: 스토어의 `path` 에는 `?mode=register` 같은 쿼리가 붙을 수 있습니다. `app/edu.tsx` 라우터는 `fullPath.split('?')[0]` 로 비교합니다. `path === '/login'` 처럼 그대로 비교하면 '페이지를 찾을 수 없어요'가 됩니다(무료로 시작하기·학습 시작하기 버튼이 막혔던 원인).
+- **뒤로 가기**: 창(모달)이 열려 있으면 화면 이동 대신 창을 닫습니다. 작성 중이면 확인창이 먼저 뜹니다(`edu-store.tsx` `backRef`). 새 입력 창을 만들면 `closeModal` 의 `editable` 목록에 추가하세요.
+- **시청 시간 상한**은 `progress.updated` 를 기준으로 계산합니다. 노트·책갈피·위치 저장에서는 `updated` 를 바꾸지 마세요.
+- **동시 요청**: 참석 신청(정원)·과제 제출은 확인과 저장을 한 문장으로 처리합니다.
+- **확인 문제가 없는 강의**의 완료는 응시 기록·점수·퀴즈 통계에 남기지 않습니다.
+- **점검 스크립트**: `smoke-test.mjs`(180항목), `ui-sim.mjs`(60항목), `flow-sim.mjs`(16항목).

@@ -27,7 +27,8 @@ import { EduModals } from '../components/edu/admin/Modals';
 
 /** 화면별 브라우저 탭 제목 */
 function usePageTitle() {
-  const { path, data } = useEdu();
+  const { path: fullPath, data } = useEdu();
+  const path = fullPath.split('?')[0];
   useEffect(() => {
     if (!data) return;
     const site = data.settings?.site_name || '셀러브릭스 캠퍼스';
@@ -43,12 +44,17 @@ function usePageTitle() {
 }
 
 function Router() {
-  const { path, data, error, load, user, admin, superAdmin, lessons, busy, perform, go } = useEdu();
+  // 화면은 ?mode=register 같은 쿼리를 뺀 주소로 고른다 (쿼리가 붙은 채 비교하면 '페이지를 찾을 수 없어요'가 된다)
+  const { path: fullPath, data, error, load, user, admin, superAdmin, lessons, busy, perform, go } = useEdu();
+  const path = fullPath.split('?')[0];
   const seg = path.split('/').filter(Boolean);
   usePageTitle();
   // 이미 로그인한 상태로 로그인 화면에 오면 대시보드로
   useEffect(() => {
-    if (path === '/login' && user && !location.search.includes('mfa=')) go(admin ? '/admin' : '/learn', { replace: true });
+    if (path === '/login' && user && !location.search.includes('mfa=')) {
+      const to = new URLSearchParams(location.search).get('return_to') || '';
+      go(/^\/(?![/\\])/.test(to) ? to : admin ? '/admin' : '/learn', { replace: true });
+    }
   }, [path, user, admin, go]);
 
   if (error && !data) return <div className="error-page"><Logo /><h2>교육 정보를 불러오지 못했어요.</h2><p>{error}</p><Button onClick={() => load()}>다시 시도</Button></div>;
@@ -71,7 +77,7 @@ function Router() {
     if (lesson?.preview) return <PublicLayout><main className="container section"><LessonPage key={lesson.id} lesson={lesson} /></main></PublicLayout>;
     return <AuthLayout><LoginPage redirectTo={path} /></AuthLayout>;
   }
-  if (path === '/login' || (protectedPath && !user)) return <AuthLayout><LoginPage redirectTo={protectedPath ? path : undefined} /></AuthLayout>;
+  if (path === '/login' || (protectedPath && !user)) return <AuthLayout><LoginPage key={fullPath} redirectTo={protectedPath ? path : undefined} /></AuthLayout>;
 
   // ── 로그인 포털 ──
   if (protectedPath && user) {
@@ -102,7 +108,7 @@ function Router() {
     else if (p === '/admin') body = <AdminDashboard />;
     else if (p === '/admin/courses') body = <AdminCourses />;
     else if (p.startsWith('/admin/videos')) body = <AdminLessons />;
-    else if (p.startsWith('/admin/members')) body = <AdminMembers key={p} />;
+    else if (p.startsWith('/admin/members')) body = <AdminMembers key={fullPath} />;
     else if (p === '/admin/activity') body = <AdminActivity />;
     else if (p === '/admin/progress') body = <AdminMembers report />;
     else if (p === '/admin/cohorts') body = <AdminCohorts />;
@@ -111,7 +117,7 @@ function Router() {
     else if (p === '/admin/ai') body = <AdminAi />;
     else if (p === '/admin/settings') body = superAdmin ? <AdminSettings /> : <Empty title="최고 관리자 전용 화면입니다" description="연동 설정은 최고 관리자만 변경할 수 있어요." />;
     else body = <Empty title="화면을 찾을 수 없어요" description="왼쪽 메뉴에서 필요한 기능을 선택해 주세요." />;
-    return <PortalLayout><ErrorBoundary resetKey={path}><div className="page-enter" key={path}>{body}</div></ErrorBoundary></PortalLayout>;
+    return <PortalLayout><ErrorBoundary resetKey={fullPath}><div className="page-enter" key={fullPath}>{body}</div></ErrorBoundary></PortalLayout>;
   }
 
   return <PublicLayout><main className="container section"><Empty title="페이지를 찾을 수 없어요" description="주소를 확인하거나 홈으로 이동해 주세요." action={<Button onClick={() => go('/')}>홈으로</Button>} /></main></PublicLayout>;
@@ -135,7 +141,8 @@ export default function Edu() {
 }
 
 function RouterWithHome() {
-  const { path, data } = useEdu();
+  const { path: fullPath, data } = useEdu();
+  const path = fullPath.split('?')[0];
   // 이미 받은 데이터가 있으면 일시적인 동기화 오류가 나도 홈 화면을 유지한다
   if (path === '/' && data) return <PublicLayout className="introduction-page"><Home /></PublicLayout>;
   return <Router />;

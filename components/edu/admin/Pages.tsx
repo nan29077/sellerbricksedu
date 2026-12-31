@@ -225,7 +225,7 @@ export function AdminSettings() {
   if (!data) return null;
   const s = data.adminSettings ?? {};
   const origin = typeof location !== 'undefined' ? location.origin : '';
-  const copy = (t: string) => navigator.clipboard?.writeText(t).then(() => setToast('복사했습니다.'));
+  const copy = (t: string) => navigator.clipboard?.writeText(t).then(() => setToast('복사했습니다.'), () => setToast('자동 복사가 되지 않았어요. 주소를 길게 눌러 직접 복사해 주세요.', 'error'));
   return (
     <>
       <PageHead title="서비스 연동 설정" sub="수료 기준, 가입 정책, 소셜 로그인, AI와 메일 발송을 설정하세요." />

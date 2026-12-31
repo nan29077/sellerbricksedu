@@ -612,6 +612,83 @@ check('보안 헤더(nosniff·X-Frame-Options)', r.headers.get('x-content-type-o
   for (const id of created) await A.call('member_delete', { id });
 }
 
+// ── 동시 요청·경계값
+{ const cid = (await A.get()).json.courses[0].id;
+  const U = [];
+  for (let i = 0; i < 4; i++) {
+    const inv = await A.call('invite', { name: '동시' + i, email: `race${i}-${Date.now()}@test.com` });
+    const c = client('race' + i); c.uid = inv.json.userId;
+    await c.call('reset', { token: inv.json.link.split('/reset/')[1], password: 'racepass12345' });
+    U.push(c);
+  }
+  const evR = (await A.call('event', { title: '정원 1명', starts: '2099-12-01T10:00', capacity: 1, notify: false })).json.id;
+  let rs = await Promise.all(U.map((u) => u.call('rsvp', { eventId: evR })));
+  let going = (await A.get()).json.events.find((e) => e.id === evR).going;
+  check('정원 1명 일정에 4명 동시 신청 → 1명만', rs.filter((x) => x.status === 200).length === 1 && going === 1, rs.map((x) => x.status).join());
+  await A.call('event_delete', { id: evR });
+
+  const pid = (await U[0].call('post', { title: '동시 공감', body: '본문', category: '자유' })).json.id;
+  rs = await Promise.all(Array.from({ length: 6 }, () => U[1].call('like', { id: pid })));
+  check('공감 연속 클릭에 서버 오류 없음', rs.every((x) => x.status === 200), rs.map((x) => x.status).join());
+  await A.call('post_delete', { id: pid });
+
+  await A.call('assignment', { courseId: cid, title: '동시 제출 점검', published: 1 });
+  const aid = (await A.get()).json.assignments.find((a) => a.title === '동시 제출 점검').id;
+  rs = await Promise.all(Array.from({ length: 5 }, () => U[1].call('submit', { assignmentId: aid, body: '제출' })));
+  const rows = (await A.get()).json.submissions.filter((x) => x.assignment_id === aid).length;
+  check('과제 동시 제출 → 제출물 1건', rs.every((x) => x.status === 200) && rows === 1, `${rs.map((x) => x.status).join()} · ${rows}건`);
+  await A.call('assignment_delete', { id: aid });
+
+  // 노트·책갈피를 저장하며 시청해도 시청 시간이 깎이지 않는다
+  const L = (await A.get()).json.lessons.find((l) => l.course_id === cid && l.duration > 60);
+  let w = (await U[2].call('progress', { lessonId: L.id, position: 5, delta: 5 })).json.watched;
+  for (let i = 0; i < 2; i++) {
+    await new Promise((ok) => setTimeout(ok, 3000));
+    await U[2].call('note', { lessonId: L.id, note: 'n' + i });
+    await U[2].call('bookmark', { lessonId: L.id });
+    await U[2].call('progress', { lessonId: L.id, position: 5, delta: 0 });
+    w = (await U[2].call('progress', { lessonId: L.id, position: 5, delta: 5 })).json.watched;
+  }
+  check('노트·책갈피·챕터 이동을 해도 시청 시간 유지', w >= 13 && w < 13.5, String(w));
+  w = (await U[2].call('progress', { lessonId: L.id, position: 5, delta: 15 })).json.watched;
+  check('시청 시간 부풀리기 제한 유지', w < 18, String(w));
+
+  // 확인 문제가 없는 강의
+  const nl = (await A.call('lesson', { course_id: cid, title: '문제 없는 강의', duration: 60, video: '', questions: '[]', chapters: '[]', position: 99 })).json.id
+    || (await A.get()).json.lessons.find((l) => l.title === '문제 없는 강의').id;
+  r = await U[3].call('quiz', { lessonId: nl, answers: [] });
+  const np = (await U[3].get()).json.progress.find((p) => p.lesson_id === nl);
+  check('문제 없는 강의 완료: 완료되지만 응시·점수로 집계 안 함', r.status === 200 && np.complete === 1 && np.attempts === 0 && np.best_score === null && !(await A.get()).json.quizStats[nl], JSON.stringify([r.status, np.complete, np.attempts, np.best_score]));
+  await A.call('lesson_delete', { id: nl });
+
+  // 잘못된 가져오기 파일은 이유를 알려준다
+  const bad = [
+    await A.call('lessons_import', { course_id: cid, items: [null] }),
+    await A.call('content_import', { data: { courses: [null] } }),
+    await A.call('content_import', { data: { courses: [], lessons: 'abc' } }),
+    await A.call('content_import', { data: { courses: [], faqs: [null] } }),
+    await A.call('content_import', { data: { courses: [], paths: [{ description: 'x' }] } }),
+    await A.call('lessons_import', { course_id: cid, items: Array.from({ length: 101 }, (_, i) => ({ title: 't' + i })) }),
+  ];
+  check('형식이 잘못된 가져오기 → 400 안내', bad.every((x) => x.status === 400), bad.map((x) => x.status).join());
+  r = await A.call('member', { id: 'no-such-user', status: 'active' });
+  check('없는 회원 상태 변경 → 400', r.status === 400, String(r.status));
+
+  // 비공개 과정
+  const pc = (await A.call('course', { title: '비공개 점검 과정', published: 0 })).json.id || (await A.get()).json.courses.find((c) => c.title === '비공개 점검 과정').id;
+  await A.call('lesson', { course_id: pc, title: '비공개 강의', duration: 60, video: '', questions: '[]', chapters: '[]', position: 1 });
+  const pl = (await A.get()).json.lessons.find((l) => l.course_id === pc).id;
+  r = await U[0].call('question', { lessonId: pl, body: '질문' });
+  check('교육생은 비공개 강의에 질문 불가', r.status === 404, String(r.status));
+  await A.call('course', { id: pc, title: '비공개 점검 과정', published: 1 });
+  await U[0].call('quiz', { lessonId: pl, answers: [] });
+  await U[0].call('review', { courseId: pc, rating: 5, body: '좋아요' });
+  const seen = (await X.get()).json.reviews.some((v) => v.course_id === pc);
+  await A.call('course', { id: pc, title: '비공개 점검 과정', published: 0 });
+  check('비공개로 돌린 과정의 후기는 공개 화면에서 제외', seen && !(await X.get()).json.reviews.some((v) => v.course_id === pc), String(seen));
+  await A.call('course_delete', { id: pc });
+  for (const u of U) await A.call('member_delete', { id: u.uid }); }
+
 // ── 정리
 await A.call('event_delete', { id: evId });
 await S.call('post_delete', { id: postId });

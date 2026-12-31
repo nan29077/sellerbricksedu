@@ -42,7 +42,7 @@ export function LoginPage({ redirectTo }: { redirectTo?: string }) {
   const [agree, setAgree] = useState({ terms: false, privacy: false, age: false });
   const allAgreed = agree.terms && agree.privacy && agree.age;
   const oauth = data?.oauth ?? { kakao: false, naver: false };
-  const returnTo = (() => { const r = redirectTo || params.get('return_to') || '/learn'; return r.startsWith('/') && !r.startsWith('//') ? r : '/learn'; })();
+  const returnTo = (() => { const r = redirectTo || params.get('return_to') || '/learn'; return /^\/(?![/\\])/.test(r) ? r : '/learn'; })();
   const [mfa, setMfa] = useState(params.get('mfa') || '');
   const finish = (j: any) => { const to = j.returnTo || returnTo; go((j.user?.role === 'admin' || j.user?.role === 'manager') && to === '/learn' ? '/admin' : to); };
 

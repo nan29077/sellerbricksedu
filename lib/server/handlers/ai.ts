@@ -19,13 +19,19 @@ export async function ai({ body, settings }: AuthedCtx) {
   const mode = (['draft', 'quiz', 'chapters', 'summary'] as const).includes(body.mode) ? (body.mode as keyof typeof PROMPTS) : 'draft';
   const topic = str(body.topic, 6000);
   if (!topic) throw new HttpError(400, '주제나 내용을 입력해 주세요.');
-  const response = await fetch('https://api.openai.com/v1/responses', {
+  let response: Response;
+  try { response = await fetch('https://api.openai.com/v1/responses', {
     method: 'POST',
+    signal: AbortSignal.timeout(90000),
     headers: { Authorization: 'Bearer ' + key.value, 'Content-Type': 'application/json' },
     body: JSON.stringify({ model, input: PROMPTS[mode](topic), max_output_tokens: 2500 }),
-  });
+  }); } catch (e) {
+    console.warn('ai request failed', e);
+    throw new HttpError(502, 'AI 서비스가 응답하지 않습니다. 잠시 후 다시 시도해 주세요.');
+  }
   if (!response.ok) throw new HttpError(502, 'AI 연결 또는 모델 설정을 확인해 주세요. 초안 생성에 실패했습니다.');
-  const data: any = await response.json();
+  const data: any = await response.json().catch(() => null);
+  if (!data) throw new HttpError(502, 'AI 응답을 읽지 못했습니다. 잠시 후 다시 시도해 주세요.');
   const text: string = data.output?.flatMap((i: any) => i.content || []).filter((c: any) => c.type === 'output_text').map((c: any) => c.text).join('\n') || '';
   if (mode === 'quiz' || mode === 'chapters') {
     const match = text.match(/\[[\s\S]*\]/);

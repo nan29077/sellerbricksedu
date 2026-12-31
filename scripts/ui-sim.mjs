@@ -36,7 +36,13 @@ async function S1() {
   const ctx = await b.newContext({ viewport: { width: 1380, height: 1000 } });
   const p = await ctx.newPage(); watch(p, 'S1');
   const email = `sim-${Date.now()}@test.com`;
-  await p.goto(B + '/login?mode=register', { waitUntil: 'networkidle' });
+  // 화면 안에서 눌러서 이동했을 때도(새로고침 없이) 쿼리가 붙은 로그인 주소가 열려야 한다
+  await p.goto(B + '/course/start', { waitUntil: 'networkidle' });
+  await p.getByRole('button', { name: '학습 시작하기' }).click(); await t(400);
+  (await p.locator('.login-tabs').count()) ? pass('과정 상세 → 학습 시작하기 → 로그인 화면') : fail('학습 시작하기가 로그인 화면으로 가지 않음');
+  await p.goto(B + '/', { waitUntil: 'networkidle' });
+  await p.getByRole('button', { name: '무료로 시작하기' }).first().click(); await t(400);
+  /가입/.test(await p.locator('.login-tabs .selected').textContent({ timeout: 2000 }).catch(() => '') || '') ? pass('무료로 시작하기 → 가입 신청 화면') : fail('무료로 시작하기가 가입 신청 화면으로 가지 않음');
   await p.fill('input[autocomplete=name]', '시뮬셀러');
   await p.fill('input[type=email]', email);
   await p.fill('input[type=password]', 'simulation123');
@@ -85,9 +91,14 @@ async function S1() {
   await p.fill('.lesson-qa textarea', '시뮬 질문입니다'); await p.getByRole('button', { name: '질문 등록' }).click(); await t(600);
   (await p.locator('.qa-item').count()) > 0 ? pass('강의 질문 등록') : fail('질문 미표시');
   // 라운지 글쓰기 모달 + 미저장 가드
-  await p.goto(B + '/learn/lounge', { waitUntil: 'networkidle' });
+  await p.goto(B + '/learn', { waitUntil: 'networkidle' });
+  await p.locator('.sidebar nav button', { hasText: '셀러 라운지' }).click(); await t(300);
   await p.getByRole('button', { name: '글쓰기' }).first().click(); await t(300);
   await p.fill('[role=dialog] input', '임시 제목');
+  // 휴대폰 뒤로 버튼: 화면이 바뀌지 않고 작성 중 확인창이 뜬다
+  await p.goBack(); await t(300);
+  (await p.locator('[role=alertdialog]').count()) && p.url().endsWith('/learn/lounge') && (await p.inputValue('[role=dialog] input')) === '임시 제목' ? pass('작성 중 뒤로 가기 → 확인창, 내용 유지') : fail('작성 중 뒤로 가기 처리 실패: ' + p.url());
+  await p.locator('[role=alertdialog] button', { hasText: '취소' }).click(); await t(200);
   await p.keyboard.press('Escape'); await t(300);
   (await p.locator('[role=alertdialog]').count()) ? pass('미저장 모달 닫기 확인창') : fail('미저장 확인창 없음');
   await p.locator('[role=alertdialog] button', { hasText: '취소' }).click(); await t(200);
