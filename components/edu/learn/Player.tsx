@@ -23,7 +23,7 @@ function ignoreKey(e: KeyboardEvent) {
 }
 
 export function Player({ lesson, startAt, onWatched, onEnded, onReady, nextLessonId, trackable = false }: {
-  lesson: Lesson; startAt: number; onWatched: (delta: number, position: number) => void; onEnded: () => void; onReady?: (api: PlayerApi) => void; nextLessonId?: string; trackable?: boolean;
+  lesson: Lesson; startAt: number; onWatched: (delta: number, position: number) => Promise<boolean> | void; onEnded: () => void; onReady?: (api: PlayerApi) => void; nextLessonId?: string; trackable?: boolean;
 }) {
   const { admin, go, act, user } = useEdu();
   const cb = useRef({ onWatched, onEnded });
@@ -49,7 +49,8 @@ export function Player({ lesson, startAt, onWatched, onEnded, onReady, nextLesso
     if (elapsed.current <= 0) return;
     const delta = Math.min(elapsed.current, 15);
     elapsed.current = Math.max(0, elapsed.current - delta);
-    cb.current.onWatched(delta, position.current);
+    // 연결이 잠시 끊겨 저장하지 못한 시청 시간은 되돌려 두었다가 다음 전송 때 함께 보낸다(최대 2분)
+    Promise.resolve(cb.current.onWatched(delta, position.current)).then((ok) => { if (ok === false) elapsed.current = Math.min(120, elapsed.current + delta); });
   }, []);
 
   const handleEnded = useCallback(async () => {

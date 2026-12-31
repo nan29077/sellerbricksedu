@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Plus, Upload, Trash2, Sparkles, Copy, Timer, Download } from 'lucide-react';
 import { uploadLessonFile } from '../../../lib/upload';
 import { detectDuration, videoSource } from '../../../lib/video';
-import { downloadCsv } from '../../../lib/learning';
+import { downloadCsv, dayOf, kstDay } from '../../../lib/learning';
 import { useEdu } from '../../../lib/edu-store';
 import { CATEGORIES, LEVELS, PLATFORMS, platformName, fmt, outsideKst } from '../../../lib/learning';
 import { Button, Modal, Pill } from '../ui';
@@ -31,7 +31,7 @@ export function EduModals() {
   const { modal, closeModal, editor, setEditor, perform, busy, courses, lessons, data, ls, pct, setBusy, load, setToast, act, openModal } = store;
   const [aiText, setAiText] = useState('');
   if (!modal) return null;
-  const close = () => { void closeModal(); };
+  const close = () => { setAiText(''); void closeModal(); };
   const set = (k: string, v: any) => setEditor({ ...editor, [k]: v });
   const wide = ['lesson', 'progress', 'import', 'announcement', 'assignment', 'post', 'event', 'path', 'invite_bulk', 'content_import'].includes(modal.type);
   // 새로 만드는 창과 고치는 창의 제목을 구분한다 (예: '교육 과정 등록' / '교육 과정 편집')
@@ -52,7 +52,7 @@ export function EduModals() {
       const failed = r.results.filter((x: any) => !x.ok);
       setToast(`${r.created}명 등록 완료${r.mailed ? ` · 초대 메일 ${r.mailed}통 발송` : ''}${failed.length ? ` · 실패 ${failed.length}건 (${failed.slice(0, 3).map((x: any) => x.email + ':' + x.reason).join(', ')})` : ''}`);
       // 비밀번호 설정 링크 목록 (메일이 없거나 직접 전달할 때)
-      if (r.created && !r.mailed) downloadCsv(`초대-링크-${new Date().toISOString().slice(0, 10)}.csv`, [['이메일', '비밀번호 설정 링크(7일 유효)'], ...r.results.filter((x: any) => x.ok).map((x: any) => [x.email, x.link])]);
+      if (r.created && !r.mailed) downloadCsv(`초대-링크-${kstDay()}.csv`, [['이메일', '비밀번호 설정 링크(7일 유효)'], ...r.results.filter((x: any) => x.ok).map((x: any) => [x.email, x.link])]);
     }
     if (r && a === 'content_import') setToast(`${r.count}건을 가져왔습니다.`);
     if (r && a === 'invite' && r.userId) {
@@ -90,7 +90,7 @@ export function EduModals() {
               <h3>{c.title} <span className="purple">{pct(c.id, ps)}%</span></h3>
               {ls(c.id).map((l) => {
                 const p = ps.find((x: any) => x.lesson_id === l.id) || {};
-                return <div className="report-row" key={l.id}><b>{l.title}</b><span>시청 {fmt(p.watched || 0)} / {fmt(l.duration)}</span><span>퀴즈 {p.best_score == null ? '미응시' : `최고 ${p.best_score}점 · ${p.attempts || 0}회`}</span><Pill tone={p.complete ? 'good' : p.watched ? 'warn' : ''}>{p.complete ? `완료 ${p.completed_at ? p.completed_at.slice(0, 10) : ''}` : p.watched ? '진행 중' : '학습 전'}</Pill></div>;
+                return <div className="report-row" key={l.id}><b>{l.title}</b><span>시청 {fmt(p.watched || 0)} / {fmt(l.duration)}</span><span>퀴즈 {p.best_score == null ? '미응시' : `최고 ${p.best_score}점 · ${p.attempts || 0}회`}</span><Pill tone={p.complete ? 'good' : p.watched ? 'warn' : ''}>{p.complete ? `완료 ${dayOf(p.completed_at)}` : p.watched ? '진행 중' : '학습 전'}</Pill></div>;
               })}
             </div>
           ))}
@@ -109,7 +109,7 @@ export function EduModals() {
         {aiText && <pre className="resource-text">{aiText}</pre>}
         <div className="modal-actions">
           <Button secondary onClick={close}>닫기</Button>
-          <Button disabled={busy || !data?.hasAiKey} onClick={async () => { const mode = editor.mode === 'chapters' ? 'chapters' : 'quiz'; try { const r = await act('ai', { topic: editor.topic, mode }); if (r.json) { openModal('lesson', { ...editor.lesson, [mode === 'chapters' ? 'chapters' : 'questions']: JSON.stringify(r.json, null, 2) }); setToast(mode === 'chapters' ? '챕터 초안을 적용했습니다. 검토 후 저장하세요.' : '확인 문제 초안을 적용했습니다. 검토 후 저장하세요.'); } else setAiText(r.text); } catch (e: any) { setToast(e.message, 'error'); } }}><Sparkles size={16} /> {busy ? '생성 중…' : editor.mode === 'chapters' ? '챕터 생성' : '문제 생성'}</Button>
+          <Button disabled={busy || !data?.hasAiKey} onClick={async () => { const mode = editor.mode === 'chapters' ? 'chapters' : 'quiz'; try { const r = await act('ai', { topic: editor.topic, mode }); if (r.json) { openModal('lesson', { ...editor.lesson, [mode === 'chapters' ? 'chapters' : 'questions']: JSON.stringify(r.json, null, 2) }, { dirty: true }); setAiText(''); setToast(mode === 'chapters' ? '챕터 초안을 적용했습니다. 검토 후 저장하세요.' : '확인 문제 초안을 적용했습니다. 검토 후 저장하세요.'); } else setAiText(r.text); } catch (e: any) { setToast(e.message, 'error'); } }}><Sparkles size={16} /> {busy ? '생성 중…' : editor.mode === 'chapters' ? '챕터 생성' : '문제 생성'}</Button>
         </div>
       </Modal>
     );
@@ -308,7 +308,7 @@ function LessonForm({ editor, set }: { editor: any; set: (k: string, v: any) => 
   const [detecting, setDetecting] = useState(false);
   let qs: any[] = [];
   let qsError = false;
-  try { qs = JSON.parse(editor.questions || '[]'); } catch { qsError = true; }
+  try { qs = JSON.parse(editor.questions || '[]').map((q: any) => ({ ...q, options: Array.isArray(q?.options) ? q.options : ['', ''] })); } catch { qsError = true; }
   let chapters: any[] = [];
   let chError = false;
   try { chapters = JSON.parse(editor.chapters || '[]'); } catch { chError = true; }
@@ -379,7 +379,7 @@ function LessonForm({ editor, set }: { editor: any; set: (k: string, v: any) => 
         ))}
         <div className="admin-actions">
           <button type="button" className="button secondary small" onClick={() => set('chapters', JSON.stringify([...chapters, { at: chapters.length ? (Number(chapters[chapters.length - 1].at) || 0) + 60 : 0, title: '' }]))}><Plus size={15} /> 챕터 추가</button>
-          <button type="button" className="button secondary small" onClick={() => openModal('ai', { topic: `${editor.title}\n${editor.summary}\n${editor.transcript || ''}`, mode: 'chapters', lesson: editor })} disabled={!data?.hasAiKey}><Sparkles size={15} /> AI로 챕터 나누기</button>
+          <button type="button" className="button secondary small" onClick={() => openModal('ai', { topic: `${editor.title}\n${editor.summary}\n${editor.transcript || ''}`, mode: 'chapters', lesson: editor, back: true })} disabled={!data?.hasAiKey}><Sparkles size={15} /> AI로 챕터 나누기</button>
         </div>
       </div>
       <div hidden={tab !== 'quiz'}>
@@ -404,7 +404,7 @@ function LessonForm({ editor, set }: { editor: any; set: (k: string, v: any) => 
         ))}
         <div className="admin-actions">
           <button type="button" className="button secondary small" onClick={() => set('questions', JSON.stringify([...qs, { question: '', options: ['', ''], answer: 0, explanation: '' }]))}><Plus size={15} /> 확인 문제 추가</button>
-          <button type="button" className="button secondary small" disabled={!data?.hasAiKey} onClick={() => openModal('ai', { topic: `${editor.title}\n${editor.summary}\n${editor.objectives || ''}\n${editor.transcript || ''}`, mode: 'quiz', lesson: editor })}><Sparkles size={15} /> AI로 문제 생성</button>
+          <button type="button" className="button secondary small" disabled={!data?.hasAiKey} onClick={() => openModal('ai', { topic: `${editor.title}\n${editor.summary}\n${editor.objectives || ''}\n${editor.transcript || ''}`, mode: 'quiz', lesson: editor, back: true })}><Sparkles size={15} /> AI로 문제 생성</button>
         </div>
       </div>
       <div hidden={tab !== 'resource'}>

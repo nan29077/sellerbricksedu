@@ -7,6 +7,7 @@ import { Button, Logo } from '../ui';
 const OAUTH_MESSAGES: Record<string, string> = {
   pending: '소셜 계정으로 가입 신청이 접수되었습니다. 관리자 승인 후 로그인할 수 있어요.',
   suspended: '이용이 중지된 계정입니다. 관리자에게 문의해 주세요.',
+  cancelled: '소셜 로그인을 취소했어요. 다시 시도하거나 이메일로 로그인해 주세요.',
   state: '로그인 세션이 만료되었습니다. 다시 시도해 주세요.',
   failed: '소셜 로그인에 실패했습니다. 잠시 후 다시 시도해 주세요.',
   unavailable: '해당 소셜 로그인은 아직 연결되지 않았습니다.',

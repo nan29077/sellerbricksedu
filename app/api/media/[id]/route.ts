@@ -32,7 +32,9 @@ export async function GET(req: Request, { params }: any) {
   const head = await b.head(id);
   if (!head) return new Response('영상을 찾을 수 없습니다.', { status: 404 });
   const range = req.headers.get('range');
-  const match = range?.match(/^bytes=(\d+)-(\d*)$/);
+  // 'bytes=-500'(끝에서 500바이트) 형식은 시작·끝 위치로 바꿔 처리
+  const suffix = Number(range?.match(/^bytes=-(\d+)$/)?.[1] || 0);
+  const match = (suffix ? `bytes=${Math.max(0, head.size - suffix)}-${head.size - 1}` : range)?.match(/^bytes=(\d+)-(\d*)$/);
   if (range && !match) return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${head.size}` } });
   let start = 0, end = head.size - 1;
   if (match) {

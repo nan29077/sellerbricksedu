@@ -1,11 +1,11 @@
 import { publicOrigin, canonicalOrigin } from '../../lib/server/http';
 import { getSettings } from '../../lib/server/settings';
-import { seed, all } from '../../lib/server/db';
+import { seed, all, kstDay } from '../../lib/server/db';
 
 /** 공개 페이지와 공개 과정 목록 */
 export async function GET(req: Request) {
   let origin = publicOrigin(req);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = kstDay();
   let courses: { id: string }[] = [];
   try {
     await seed();

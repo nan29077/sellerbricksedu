@@ -4,7 +4,7 @@ import { SETTING_DEFAULTS, setSetting, envManaged, mailReady } from '../settings
 import { notify, logActivity } from '../notify';
 import { isDemo } from '../auth';
 import { sendMailBatch } from '../mail';
-import { maybeIssueCertificate, reconcileCertificates } from './learning';
+import { maybeIssueCertificate, reconcileCertificates, eventEnded } from './learning';
 import type { AuthedCtx } from './types';
 
 /** 대상 id 목록 — 문자열만, 중복 제거, 한 번에 최대 1000명 */
@@ -215,10 +215,14 @@ export async function courseDuplicate({ body }: AuthedCtx) {
   const nid = uid();
   const maxPos = await first<{ m: number }>('SELECT COALESCE(MAX(position),0) AS m FROM courses');
   const lessons = await all<any>('SELECT * FROM lessons WHERE course_id=? ORDER BY position', c.id);
+  const newId = new Map<string, string>(lessons.map((l) => [l.id, uid()]));
+  const files = await all<any>('SELECT lesson_files.* FROM lesson_files JOIN lessons ON lessons.id=lesson_files.lesson_id WHERE lessons.course_id=? ORDER BY lesson_files.created', c.id);
   await batch([
     stmt('INSERT INTO courses (id,title,description,category,image,position,published,level,objectives,instructor,sequential,require_assignments) VALUES (?,?,?,?,?,?,0,?,?,?,?,?)', nid, (c.title + ' (복사본)').slice(0, 120), c.description, c.category, c.image, (maxPos?.m || 0) + 1, c.level, c.objectives, c.instructor, c.sequential || 0, c.require_assignments || 0),
     // 영상·자막 파일은 원본과 공유한다(releaseMedia 가 다른 강의의 참조를 확인한 뒤에만 지운다)
-    ...lessons.map((l) => stmt('INSERT INTO lessons (id,course_id,title,summary,duration,position,video,questions,resource,section,chapters,objectives,transcript,preview,captions) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', uid(), nid, l.title, l.summary, l.duration, l.position, l.video, l.questions, l.resource, l.section, l.chapters, l.objectives, l.transcript, l.preview, l.captions || '')),
+    ...lessons.map((l) => stmt('INSERT INTO lessons (id,course_id,title,summary,duration,position,video,questions,resource,section,chapters,objectives,transcript,preview,captions) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', newId.get(l.id)!, nid, l.title, l.summary, l.duration, l.position, l.video, l.questions, l.resource, l.section, l.chapters, l.objectives, l.transcript, l.preview, l.captions || '')),
+    // 첨부 자료도 파일은 공유하고 목록만 복제한다(releaseFile 이 마지막 참조가 사라질 때만 지운다)
+    ...files.map((f) => stmt('INSERT INTO lesson_files (id,lesson_id,name,key,size,type,created) VALUES (?,?,?,?,?,?,?)', uid(), newId.get(f.lesson_id)!, f.name, f.key, f.size, f.type, now())),
   ]);
   return out({ ok: true, id: nid });
 }
@@ -522,7 +526,7 @@ export async function eventRemind({ body }: AuthedCtx) {
   const id = str(body.id, 100);
   const ev = await first<any>('SELECT * FROM events WHERE id=?', id);
   if (!ev) throw new HttpError(404, '일정을 찾을 수 없습니다.');
-  if (String(ev.ends || ev.starts) < new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 16)) throw new HttpError(400, '이미 끝난 일정에는 시작 알림을 보낼 수 없어요.');
+  if (eventEnded(ev)) throw new HttpError(400, '이미 끝난 일정에는 시작 알림을 보낼 수 없어요.');
   const ids = (await all<{ user_id: string }>('SELECT user_id FROM event_rsvps WHERE event_id=?', id)).map((r) => r.user_id);
   await notify(ids, 'event', `곧 시작: ${ev.title}`, `${ev.starts.replace('T', ' ')}${ev.link ? ' · 링크: ' + ev.link : ''}`, '/learn/events');
   return out({ ok: true, count: ids.length });
@@ -627,20 +631,24 @@ export async function maintenanceRun({ settings, user }: AuthedCtx) {
 export { isDemo };
 
 // ───────── 강의 자료 파일 ─────────
+/** 다른 강의(과정 복제본)가 같이 쓰지 않는 첨부 파일만 R2 에서 지운다 */
+async function releaseFile(key: string) {
+  if (await first('SELECT 1 FROM lesson_files WHERE key=? LIMIT 1', key)) return;
+  try { await bucket()?.delete(key); } catch (e) { console.warn('file delete failed', e); }
+}
 /** 강의 삭제 시 첨부 파일 레코드와 R2 객체 정리 */
 async function purgeLessonFiles(lessonIds: string[]) {
   if (!lessonIds.length) return;
   const files = (await Promise.all(chunks(lessonIds).map((part) => all<{ id: string; key: string }>(`SELECT id,key FROM lesson_files WHERE lesson_id IN (${part.map(() => '?').join(',')})`, ...part)))).flat();
-  const b = bucket();
-  for (const f of files) { try { await b?.delete(f.key); } catch {} }
   await batch(chunks(lessonIds).map((part) => stmt(`DELETE FROM lesson_files WHERE lesson_id IN (${part.map(() => '?').join(',')})`, ...part)));
+  for (const f of files) await releaseFile(f.key);
 }
 export async function lessonFileDelete({ body }: AuthedCtx) {
   const id = str(body.id, 100);
   const f = await first<any>('SELECT key FROM lesson_files WHERE id=?', id);
   if (!f) throw new HttpError(404, '파일을 찾을 수 없습니다.');
   await run('DELETE FROM lesson_files WHERE id=?', id);
-  try { await bucket()?.delete(f.key); } catch {}
+  await releaseFile(f.key);
   return out({ ok: true });
 }
 

@@ -90,6 +90,12 @@ async function S1() {
   await p.getByRole('tab', { name: /강의 Q&A/ }).click();
   await p.fill('.lesson-qa textarea', '시뮬 질문입니다'); await p.getByRole('button', { name: '질문 등록' }).click(); await t(600);
   (await p.locator('.qa-item').count()) > 0 ? pass('강의 질문 등록') : fail('질문 미표시');
+  // 한국 시간 새벽(UTC로는 전날)에 올라온 공지도 한국 날짜로 보인다
+  await p.route('**/api/edu', async (r) => { if (r.request().method() !== 'GET') return r.continue(); const x = await r.fetch(); const j = await x.json().catch(() => null); if (!j?.announcements) return r.fulfill({ response: x }); j.announcements.unshift({ id: 'kst-date', title: '새벽 공지', body: '본문', created: '2026-12-31T15:29:00.000Z', read: 1, pinned: 0, cohort_id: null }); return r.fulfill({ response: x, json: j }); });
+  await p.goto(B + '/learn/notices', { waitUntil: 'networkidle' });
+  const noticeDay = await p.locator('.notice-article', { hasText: '새벽 공지' }).locator('small').first().textContent();
+  noticeDay === '2027.01.01' ? pass('새벽에 쓴 공지 날짜가 한국 날짜로 표시') : fail('공지 날짜: ' + noticeDay);
+  await p.unroute('**/api/edu');
   // 라운지 글쓰기 모달 + 미저장 가드
   await p.goto(B + '/learn', { waitUntil: 'networkidle' });
   await p.locator('.sidebar nav button', { hasText: '셀러 라운지' }).click(); await t(300);

@@ -2,6 +2,7 @@
 import { Menu, X } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useEdu } from '../../../lib/edu-store';
+import { kstDay } from '../../../lib/learning';
 import { Button, Logo } from '../ui';
 import { SiteBanner } from './SiteBanner';
 
@@ -44,7 +45,7 @@ export function Footer() {
           <Logo />
           <p>라이브 커머스 셀러의 시작과 성장을 함께합니다.</p>
           <div className="footer-legal"><button onClick={() => go('/terms')}>이용약관</button><button className="strong" onClick={() => go('/privacy')}>개인정보처리방침</button></div>
-          <small>© 2026 Sellerbricks Campus. All rights reserved.</small>
+          <small>© {kstDay().slice(0, 4)} Sellerbricks Campus. All rights reserved.</small>
         </div>
         <div>
           <b>셀러 학습 지원</b>

@@ -62,6 +62,7 @@ export interface Progress {
   position: number;
   watched: number;
   complete: number;
+  ever_completed?: number;
   score: number | null;
   bookmark: number;
   note: string;

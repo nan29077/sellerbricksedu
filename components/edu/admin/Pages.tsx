@@ -1,7 +1,7 @@
 'use client';
 import { useState } from 'react';
 import { Plus, GraduationCap, PenLine, Trash2, Pin, Megaphone, ClipboardList, ExternalLink, Sparkles, Copy, Lock, Mail, KeyRound, Settings2, CheckCircle2, Video, Eye, EyeOff, FileText, BellRing, Search, Download, ShieldCheck } from 'lucide-react';
-import { downloadCsv, matchText } from '../../../lib/learning';
+import { downloadCsv, matchText, dayOf } from '../../../lib/learning';
 import { dday, ddayLabel } from '../../../lib/insights';
 import { useEdu } from '../../../lib/edu-store';
 import { fmtShort, relTime } from '../../../lib/learning';
@@ -114,7 +114,7 @@ export function AdminAssignments() {
         <div className="filter-row">
           <select aria-label="과제 선택" value={aFilter} onChange={(e) => setAFilter(e.target.value)}><option value="all">모든 과제</option>{data.assignments.map((a) => <option key={a.id} value={a.id}>{a.title}</option>)}</select>
           <div className="search"><Search size={17} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="이름·이메일·내용 검색" aria-label="제출물 검색" /></div>
-          <Button small secondary onClick={() => downloadCsv('sellerbricks-submissions.csv', [['과제', '이름', '이메일', '상태', '점수', '제출일', '검토일', '링크', '피드백'], ...shown.map((s) => [data.assignments.find((a) => a.id === s.assignment_id)?.title || '', s.name, s.email, ({ submitted: '검토 대기', passed: '통과', revise: '보완 요청' } as any)[s.status], s.score ?? '', s.created.slice(0, 10), s.reviewed?.slice(0, 10) || '', s.link, s.feedback])])}><Download size={14} /> CSV</Button>
+          <Button small secondary onClick={() => downloadCsv('sellerbricks-submissions.csv', [['과제', '이름', '이메일', '상태', '점수', '제출일', '검토일', '링크', '피드백'], ...shown.map((s) => [data.assignments.find((a) => a.id === s.assignment_id)?.title || '', s.name, s.email, ({ submitted: '검토 대기', passed: '통과', revise: '보완 요청' } as any)[s.status], s.score ?? '', dayOf(s.created), dayOf(s.reviewed), s.link, s.feedback])])}><Download size={14} /> CSV</Button>
         </div>
       )}
       {tab === 'manage' ? (
@@ -179,7 +179,7 @@ function NetCheck() {
 }
 
 export function AdminAi() {
-  const { data, act, busy, setToast, go, openModal, courses } = useEdu();
+  const { data, act, busy, setToast, go, openModal, courses, ls } = useEdu();
   const [topic, setTopic] = useState('');
   const [mode, setMode] = useState<'draft' | 'quiz' | 'chapters' | 'summary'>('draft');
   const [text, setText] = useState('');
@@ -193,7 +193,7 @@ export function AdminAi() {
         <div className="panel">
           <span className="ai-badge"><Sparkles size={19} /> 교육 콘텐츠 어시스턴트</span>
           <h2>무엇을 만들까요?</h2>
-          <Tabs items={modes} value={mode} onChange={setMode} />
+          <Tabs items={modes} value={mode} onChange={(m) => { setMode(m); setJson(null); }} />
           <label>{mode === 'chapters' || mode === 'quiz' ? '강의 대본 또는 내용' : '교육 주제'}<textarea rows={8} value={topic} onChange={(e) => setTopic(e.target.value)} placeholder={mode === 'draft' ? '예: 첫 라이브 방송을 준비하는 신규 셀러에게 30초 오프닝을 구성하는 방법을 알려주세요.' : '강의 내용이나 대본을 붙여 넣으세요.'} /></label>
           <div className="info-note">{data.hasAiKey ? 'AI가 연결되어 있습니다. 생성할 때 연결된 계정의 API 사용료가 발생합니다.' : 'AI가 아직 연결되지 않았습니다. 연동 설정에서 API 키를 등록해 주세요.'}</div>
           <div className="between">
@@ -209,8 +209,8 @@ export function AdminAi() {
               <textarea rows={18} value={text} onChange={(e) => setText(e.target.value)} />
               <div className="admin-actions">
                 <Button secondary small onClick={() => navigator.clipboard.writeText(text).then(() => setToast('복사했습니다.')).catch(() => setToast('직접 선택해 복사해 주세요.'))}><Copy size={14} /> 복사</Button>
-                {mode === 'quiz' && json && <Button small onClick={() => openModal('lesson', { course_id: courses[0]?.id, title: topic.slice(0, 40), summary: '', duration: 600, position: 1, video: '', section: '', objectives: '', transcript: '', preview: 0, chapters: '[]', questions: JSON.stringify(json, null, 2), resource: '' })}><Video size={14} /> 이 문제로 강의 만들기</Button>}
-                {mode === 'chapters' && json && <Button small onClick={() => openModal('lesson', { course_id: courses[0]?.id, title: '', summary: '', duration: Math.max(600, ...json.map((c: any) => c.at + 60)), position: 1, video: '', section: '', objectives: '', transcript: topic, preview: 0, chapters: JSON.stringify(json, null, 2), questions: JSON.stringify([{ question: '', options: ['', ''], answer: 0, explanation: '' }], null, 2), resource: '' })}><Video size={14} /> 이 챕터로 강의 만들기</Button>}
+                {mode === 'quiz' && json && <Button small onClick={() => openModal('lesson', { course_id: courses[0]?.id, title: topic.slice(0, 40), summary: '', duration: 600, position: ls(courses[0]?.id).length + 1, video: '', section: '', objectives: '', transcript: '', preview: 0, chapters: '[]', questions: JSON.stringify(json, null, 2), resource: '' }, { dirty: true })}><Video size={14} /> 이 문제로 강의 만들기</Button>}
+                {mode === 'chapters' && json && <Button small onClick={() => openModal('lesson', { course_id: courses[0]?.id, title: '', summary: '', duration: Math.max(600, ...json.map((c: any) => c.at + 60)), position: ls(courses[0]?.id).length + 1, video: '', section: '', objectives: '', transcript: topic, preview: 0, chapters: JSON.stringify(json, null, 2), questions: JSON.stringify([{ question: '', options: ['', ''], answer: 0, explanation: '' }], null, 2), resource: '' }, { dirty: true })}><Video size={14} /> 이 챕터로 강의 만들기</Button>}
               </div>
             </>
           ) : <Empty title="첫 교육 아이디어를 적어보세요" description="생성된 초안은 편집 후 강의 등록 화면으로 바로 보낼 수 있어요." icon={Sparkles} />}

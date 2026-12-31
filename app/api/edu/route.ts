@@ -1,4 +1,4 @@
-import { seed, first, all, HttpError, bumpVersion, dataVersion, background } from '../../../lib/server/db';
+import { seed, first, all, HttpError, bumpVersion, dataVersion, background, kstDay } from '../../../lib/server/db';
 import { out, sameOrigin, publicOrigin, clientIpInfo } from '../../../lib/server/http';
 import { current, isStaff, isDemo, sharedFactor } from '../../../lib/server/auth';
 import { getSettings, setSetting } from '../../../lib/server/settings';
@@ -142,7 +142,7 @@ export async function GET(req: Request) {
     }
     if (url.searchParams.get('export') === 'content') {
       if (user?.role !== 'admin' || isDemo(user)) return out({ error: '최고 관리자 권한이 필요합니다.' }, 403);
-      return Response.json(await admin.exportContent(), { headers: { 'Content-Disposition': `attachment; filename="sellerbricks-campus-content-${new Date().toISOString().slice(0, 10)}.json"`, 'Cache-Control': 'private, no-store' } });
+      return Response.json(await admin.exportContent(), { headers: { 'Content-Disposition': `attachment; filename="sellerbricks-campus-content-${kstDay()}.json"`, 'Cache-Control': 'private, no-store' } });
     }
     // 메일 링크에 쓸 사이트 주소 기억 (관리자가 직접 지정하지 않았을 때).
     // 요청 헤더는 누구나 조작할 수 있으므로 실제 최고 관리자가 접속했을 때의 주소만 기록한다.

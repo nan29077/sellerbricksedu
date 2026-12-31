@@ -4,7 +4,7 @@ import { Play, Download, Trophy, Award, Flame, Clock, CheckCircle2, ThumbsUp, Tr
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
 import { dday, ddayLabel, weeklySeries, weekdayPattern } from '../../../lib/insights';
 import { useEdu } from '../../../lib/edu-store';
-import { fmt, fmtDate, fmtLong, fmtShort, relTime, streak, thisWeek, badges, downloadText, addDays, matchText } from '../../../lib/learning';
+import { fmt, fmtDate, fmtLong, fmtShort, relTime, streak, thisWeek, badges, downloadText, longestStreak, matchText } from '../../../lib/learning';
 import { Button, CharacterAvatar, Empty, Logo, PageHead, Pill, ProgressBar, Tabs } from '../ui';
 import { Heatmap } from './Dashboard';
 
@@ -76,7 +76,7 @@ export function AchievementsPage() {
   const totalSeconds = data.learningDays.reduce((s, d) => s + d.seconds, 0);
   const best = Math.max(0, ...data.learningDays.map((d) => d.seconds));
   const quizAvg = (() => { const s = progress.filter((p) => p.best_score != null); return s.length ? Math.round(s.reduce((a, p) => a + (p.best_score || 0), 0) / s.length) : 0; })();
-  const longest = (() => { const set = new Set(data.learningDays.filter((d) => d.seconds >= 60 || d.completed > 0).map((d) => d.day)); let bestRun = 0; for (const d of set) { if (set.has(addDays(d, -1))) continue; let n = 0, cur = d; while (set.has(cur)) { n++; cur = addDays(cur, 1); } bestRun = Math.max(bestRun, n); } return bestRun; })();
+  const longest = longestStreak(data.learningDays);
   const weekly = weeklySeries(data.learningDays, 12);
   const pattern = weekdayPattern(data.learningDays);
   const topDay = [...pattern].sort((a, b) => b.minutes - a.minutes)[0];

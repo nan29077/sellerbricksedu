@@ -90,7 +90,7 @@ export default function AccountSettings({ user, busy, save }: { user: any; busy:
               : <p className="small-muted">이메일 주소가 아직 확인되지 않았어요.{data?.mailReady && <> <button type="button" className="text-link" disabled={busy} onClick={async () => { try { const j = await act('verify_send', {}, false); setToast(j.message); } catch (e: any) { setToast(e.message, 'error'); } }}>인증 메일 받기</button></>}</p>
           )}
           <label>계정 유형<input value={user.role === 'admin' ? '최고 관리자' : user.role === 'manager' ? '운영 관리자' : '셀러 교육생'} readOnly /></label>
-          <p className="small-muted">가입일 · {new Date(user.created).toLocaleDateString('ko-KR')}</p>
+          <p className="small-muted">가입일 · {new Date(user.created).toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul' })}</p>
         </section>
         <section className="panel">
           <h2>{user.has_password ? '비밀번호 변경' : '비밀번호 설정'}</h2>

@@ -101,3 +101,13 @@ node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1
 - **동시 요청**: 참석 신청(정원)·과제 제출은 확인과 저장을 한 문장으로 처리합니다.
 - **확인 문제가 없는 강의**의 완료는 응시 기록·점수·퀴즈 통계에 남기지 않습니다.
 - **점검 스크립트**: `smoke-test.mjs`(180항목), `ui-sim.mjs`(60항목), `flow-sim.mjs`(16항목).
+
+## v10 점검 메모 (2027-01-01)
+
+- **날짜 표시**: 기록 시각(created·issued·reviewed 등)은 UTC로 저장됩니다. `x.created.slice(0, 10)` 로 자르면 한국 시간 0~9시의 기록이 전날로 보이므로 화면은 `fmtShort`/`dayOf`(lib/learning.ts), 서버는 `kstDay(new Date(x))` 를 쓰세요.
+- **일정 종료**: 종료 시각이 없으면 시작 후 1시간까지 진행 중으로 봅니다(서버 `eventEnded`, 화면 `eventTimes`). 화면의 '지난 일정' 분류는 입장 링크를 남겨 두려고 1시간 더 기다립니다.
+- **배지**는 현재 값이 아니라 최고 기록(최장 연속일·`ever_completed`)으로 판단합니다.
+- **AI 창**: 강의 편집 중에 열면(`back: true`) 닫을 때 편집 창으로 돌아갑니다. 저장 전 초안을 채워 여는 창은 `openModal(..., { dirty: true })`.
+- **첨부 자료 파일**은 과정 복제본과 공유합니다. 지울 때는 `releaseFile` 을 거치세요.
+- **시청 기록**: 전송에 실패하면 최대 2분까지 모아 두었다가 다시 보냅니다.
+- **점검 스크립트**: `smoke-test.mjs`(185항목), `ui-sim.mjs`(61항목), `flow-sim.mjs`(16항목).

@@ -216,18 +216,21 @@ export function EduProvider({ children }: { children: ReactNode }) {
   const ask = useCallback((title: string, body?: string, opts?: { danger?: boolean; confirmLabel?: string }) => new Promise<boolean>((resolve) => setConfirm({ title, body, ...opts, resolve })), []);
   const openModal = useCallback((type: string, ed: any = {}, extra: Record<string, any> = {}) => {
     setEditor(ed);
-    modalInitial.current = JSON.stringify(ed);
+    // dirty: 아직 저장하지 않은 내용(AI 초안 등)을 채워 여는 창 — 그대로 닫아도 확인창을 띄운다
+    modalInitial.current = extra.dirty ? '(unsaved)' : JSON.stringify(ed);
     setModal({ type, ...extra });
   }, []);
   /** 편집 중인 내용이 있으면 확인 후 닫기 */
   const closeModal = useCallback(async () => {
+    // 강의 편집 중에 연 AI 창은 닫으면 작성하던 강의 편집 창으로 돌아간다
+    if (modal?.type === 'ai' && editor?.back) return openModal('lesson', editor.lesson, { dirty: true });
     const editable = ['course', 'lesson', 'post', 'announcement', 'assignment', 'event', 'path', 'faq', 'cohort', 'channel', 'reply', 'import', 'nudge', 'review_submission', 'invite', 'invite_bulk', 'content_import'];
     if (modal && editable.includes(modal.type) && modalInitial.current && JSON.stringify(editor) !== modalInitial.current) {
       if (!(await ask('작성 중인 내용을 닫을까요?', '저장하지 않은 변경 사항이 사라집니다.', { danger: true, confirmLabel: '닫기' }))) return;
     }
     setModal(null);
     modalInitial.current = '';
-  }, [modal, editor, ask]);
+  }, [modal, editor, ask, openModal]);
 
   // Escape 로 확인창/모달 닫기
   useEffect(() => {

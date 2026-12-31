@@ -36,8 +36,14 @@ export async function ai({ body, settings }: AuthedCtx) {
   if (mode === 'quiz' || mode === 'chapters') {
     const match = text.match(/\[[\s\S]*\]/);
     try {
-      const json = JSON.parse(match ? match[0] : text);
-      return out({ ok: true, text, json });
+      const raw = JSON.parse(match ? match[0] : text);
+      // 형식이 맞는 항목만 편집기로 넘긴다(보기가 빠진 문제 등은 편집 화면을 깨뜨린다)
+      const list = (Array.isArray(raw) ? raw : []).filter((x: any) => x && typeof x === 'object');
+      const json = mode === 'quiz'
+        ? list.filter((q: any) => typeof q.question === 'string' && Array.isArray(q.options) && q.options.length >= 2)
+          .map((q: any) => ({ question: q.question, options: q.options.slice(0, 10).map(String), answer: Number.isInteger(q.answer) && q.answer >= 0 && q.answer < Math.min(10, q.options.length) ? q.answer : 0, explanation: String(q.explanation || '') }))
+        : list.filter((c: any) => Number.isFinite(Number(c.at)) && c.title).map((c: any) => ({ at: Math.max(0, Math.round(Number(c.at))), title: String(c.title) }));
+      return out({ ok: true, text, json: json.length ? json : null });
     } catch {
       return out({ ok: true, text, json: null });
     }

@@ -83,6 +83,7 @@ export function LessonPage({ lesson }: { lesson: Lesson }) {
       setLocalWatched(j.watched);
       if (j.complete && !lp.complete) load();
     }
+    return !!j;
   }
   async function submitQuiz() {
     try {

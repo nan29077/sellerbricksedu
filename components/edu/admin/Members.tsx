@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react';
 import { Search, Download, KeyRound, Trash2, ShieldCheck, CheckSquare, Square, UserPlus, Copy, BellRing, StickyNote, Shield, Upload } from 'lucide-react';
 import { useEdu } from '../../../lib/edu-store';
 import { ROLES } from '../../../lib/constants';
-import { downloadCsv, fmtLong, fmtShort, relTime, kstDay, matchText, copyText } from '../../../lib/learning';
+import { downloadCsv, fmtLong, fmtShort, relTime, kstDay, matchText, copyText, dayOf } from '../../../lib/learning';
 import { Button, CharacterAvatar, Empty, PageHead, Pill, ProgressBar, Tabs, statusLabel, statusTone, useLimit } from '../ui';
 import type { AdminUser } from '../../../lib/types';
 
@@ -41,8 +41,8 @@ export function AdminMembers({ report = false }: { report?: boolean }) {
   const resets = data.resets ?? [];
 
   const exportCsv = () => downloadCsv(report ? 'sellerbricks-learning.csv' : 'sellerbricks-members.csv', report
-    ? [['이름', '이메일', '기수', '과정', '강의', '시청(초)', '완료', '완료일', '최고 점수', '응시 횟수'], ...list.flatMap((u) => lessons.map((l) => { const p = allProgress.find((x) => x.user_id === u.id && x.lesson_id === l.id); return [u.name, u.email, data.cohorts.find((c) => c.id === u.cohort_id)?.name || '', courses.find((c) => c.id === l.course_id)?.title || '', l.title, p?.watched || 0, p?.complete ? '완료' : '미완료', p?.completed_at?.slice(0, 10) || '', p?.best_score ?? '', p?.attempts || 0]; }))]
-    : [['이름', '이메일', '역할', '상태', '기수', '가입일', '최근 활동', '완료 강의', '시청(분)', '로그인 방식', '메모'], ...list.map((u) => [u.name, u.email, ROLES[u.role], statusLabel[u.status], data.cohorts.find((c) => c.id === u.cohort_id)?.name || '', u.created.slice(0, 10), u.last_active?.slice(0, 10) || '', u.completed, Math.round(u.watched / 60), (data.oauthAccounts ?? []).filter((o) => o.user_id === u.id).map((o) => o.provider).join('+') || (u.has_password ? '이메일' : '-'), u.memo])]);
+    ? [['이름', '이메일', '기수', '과정', '강의', '시청(초)', '완료', '완료일', '최고 점수', '응시 횟수'], ...list.flatMap((u) => lessons.map((l) => { const p = allProgress.find((x) => x.user_id === u.id && x.lesson_id === l.id); return [u.name, u.email, data.cohorts.find((c) => c.id === u.cohort_id)?.name || '', courses.find((c) => c.id === l.course_id)?.title || '', l.title, p?.watched || 0, p?.complete ? '완료' : '미완료', dayOf(p?.completed_at), p?.best_score ?? '', p?.attempts || 0]; }))]
+    : [['이름', '이메일', '역할', '상태', '기수', '가입일', '최근 활동', '완료 강의', '시청(분)', '로그인 방식', '메모'], ...list.map((u) => [u.name, u.email, ROLES[u.role], statusLabel[u.status], data.cohorts.find((c) => c.id === u.cohort_id)?.name || '', dayOf(u.created), dayOf(u.last_active), u.completed, Math.round(u.watched / 60), (data.oauthAccounts ?? []).filter((o) => o.user_id === u.id).map((o) => o.provider).join('+') || (u.has_password ? '이메일' : '-'), u.memo])]);
 
   const tabs: [Status, string][] = [['all', `전체 (${students.length})`], ['pending', `승인 대기 (${students.filter((u) => u.status === 'pending').length})`], ['active', '학습 가능'], ['inactive', `7일 미접속 (${students.filter((u) => u.status === 'active' && (!u.last_active || u.last_active < weekAgo)).length})`], ['suspended', '이용 중지']];
   if (!report) tabs.push(['staff', `운영진 (${users.filter((u) => u.role !== 'student').length})`]);
@@ -185,7 +185,7 @@ export function AdminActivity() {
         {list.length ? Array.from(new Set(list.map((a) => kstDay(new Date(a.created))))).map((day) => (
           <div key={day} className="activity-day">
             <h4>{fmtShort(day)} <small>{list.filter((a) => kstDay(new Date(a.created)) === day).length}건</small></h4>
-            <ul className="activity-list">{list.filter((a) => kstDay(new Date(a.created)) === day).map((a) => <li key={a.id}><b>{a.name}</b> {KIND_LABEL[a.kind] || a.kind}{a.detail && <span> · {a.detail}</span>}<small title={a.created}>{new Date(a.created).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })}</small></li>)}</ul>
+            <ul className="activity-list">{list.filter((a) => kstDay(new Date(a.created)) === day).map((a) => <li key={a.id}><b>{a.name}</b> {KIND_LABEL[a.kind] || a.kind}{a.detail && <span> · {a.detail}</span>}<small title={a.created}>{new Date(a.created).toLocaleTimeString('ko-KR', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit' })}</small></li>)}</ul>
           </div>
         )) : <Empty title="활동 기록이 없어요" />}
         <p className="small-muted">최근 활동 최대 400건 중 {list.length}건을 표시합니다.</p>

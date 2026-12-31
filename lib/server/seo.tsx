@@ -1,6 +1,6 @@
 /* eslint-disable @next/next/no-html-link-for-pages -- 검색엔진용 서버 본문은 일반 링크가 맞다 */
 import type { Metadata } from 'next';
-import { seed, all, first } from './db';
+import { seed, all, first, kstDay } from './db';
 import { getSettings } from './settings';
 
 /**
@@ -101,7 +101,7 @@ export async function SeoContent({ path }: { path: string[] }) {
     return (
       <section className="seo-fallback">
         <h1>공지사항</h1>
-        {list.map((n, i) => <article key={i}><h2>{n.title}</h2><p>{clip(n.body, 300)}</p><small>{n.created.slice(0, 10)}</small></article>)}
+        {list.map((n, i) => <article key={i}><h2>{n.title}</h2><p>{clip(n.body, 300)}</p><small>{kstDay(new Date(n.created))}</small></article>)}
       </section>
     );
   }

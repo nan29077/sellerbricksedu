@@ -51,6 +51,8 @@ export async function finishOAuth(req: Request, provider: Provider, settings: Re
   const url = new URL(req.url);
   const code = url.searchParams.get('code'), state = url.searchParams.get('state') || '';
   const saved = cookie(req, STATE_COOKIE) || '';
+  // 카카오·네이버 동의 화면에서 '취소'를 누른 경우
+  if (url.searchParams.get('error') === 'access_denied') return redirectWithMessage(req, 'cancelled');
   if (!code || !state || state !== saved) return redirectWithMessage(req, 'state');
   let returnTo = '/learn';
   try { returnTo = decodeURIComponent(state.split(':').slice(1).join(':') || '/learn'); } catch { /* 잘못된 state */ }

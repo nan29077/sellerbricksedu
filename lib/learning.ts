@@ -5,8 +5,13 @@ export const fmtLong = (s: number) => {
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
   return h ? `${h}시간 ${m}분` : `${m}분`;
 };
-export const fmtDate = (iso: string) => (iso ? new Date(iso).toLocaleDateString('ko-KR', { year: 'numeric', month: 'long', day: 'numeric' }) : '');
-export const fmtShort = (iso: string) => (iso ? iso.slice(0, 10).replace(/-/g, '.') : '');
+export const fmtDate = (iso: string) => (iso ? new Date(iso).toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul', year: 'numeric', month: 'long', day: 'numeric' }) : '');
+/**
+ * 한국 날짜 YYYY-MM-DD. 기록 시각(created 등)은 UTC(끝이 Z)로 저장되므로 앞 10자를 그대로 자르면 한국 시간 0~9시의 기록이 전날로 보인다.
+ * 날짜만 있는 값(마감일·기수 기간)과 한국 시간으로 저장된 일정(Z 없음)은 그대로 쓴다.
+ */
+export const dayOf = (v: string | null | undefined) => (!v ? '' : /T.*Z$/.test(v) ? kstDay(new Date(v)) : v.slice(0, 10));
+export const fmtShort = (iso: string) => dayOf(iso).replace(/-/g, '.');
 export const relTime = (iso: string) => {
   const d = (Date.now() - new Date(iso).getTime()) / 1000;
   if (d < 60) return '방금';
@@ -44,6 +49,19 @@ export function streak(days: LearningDay[]) {
   return n;
 }
 
+/** 최장 연속 학습일 */
+export function longestStreak(days: LearningDay[]) {
+  const set = new Set(days.filter((d) => d.seconds >= 60 || d.completed > 0).map((d) => d.day));
+  let best = 0;
+  for (const d of set) {
+    if (set.has(addDays(d, -1))) continue;
+    let n = 0, cur = d;
+    while (set.has(cur)) { n++; cur = addDays(cur, 1); }
+    best = Math.max(best, n);
+  }
+  return best;
+}
+
 /** 이번 주(월~일) 완료 강의 수와 학습 시간 */
 export function thisWeek(days: LearningDay[]) {
   const today = kstDay();
@@ -77,9 +95,10 @@ export function coursePct(course: Course | undefined, lessons: Lesson[], progres
 
 export interface Badge { id: string; name: string; desc: string; earned: boolean; icon: string }
 export function badges(progress: Progress[], days: LearningDay[], certificates: number, notesCount: number, questions: number, extra: { passed?: number; posts?: number; events?: number } = {}): Badge[] {
-  const done = progress.filter((p) => p.complete).length;
-  const watched = progress.reduce((s, p) => s + p.watched, 0);
-  const st = streak(days);
+  // 한 번 얻은 배지는 연속 학습이 끊기거나 재수강으로 진도를 초기화해도 사라지지 않게, 지금 값이 아니라 지금까지의 최고 기록으로 판단한다
+  const done = progress.filter((p) => p.complete || p.ever_completed).length;
+  const watched = Math.max(progress.reduce((s, p) => s + p.watched, 0), days.reduce((s, d) => s + d.seconds, 0));
+  const st = longestStreak(days);
   const perfect = progress.some((p) => (p.best_score ?? 0) === 100);
   return [
     { id: 'first', name: '첫 걸음', desc: '첫 강의 완료', earned: done >= 1, icon: '🚀' },
@@ -109,8 +128,11 @@ export function downloadText(name: string, text: string, type = 'text/plain;char
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([text], { type }));
   a.download = name;
+  document.body.appendChild(a);
   a.click();
-  URL.revokeObjectURL(a.href);
+  a.remove();
+  // 바로 해제하면 일부 브라우저(iOS Safari 등)에서 내려받기가 취소된다
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
 }
 export function downloadCsv(name: string, rows: (string | number | null | undefined)[][]) {
   // 엑셀이 수식으로 실행하지 않도록 =,+,-,@ 로 시작하는 문자열 앞에 ' 를 붙인다(숫자는 그대로)

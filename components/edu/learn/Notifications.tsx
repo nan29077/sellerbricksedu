@@ -9,7 +9,7 @@ const TYPE_LABEL: Record<string, string> = { reply: '답변', announcement: '공
 
 /** 전체 알림 목록 + 메일 수신 설정 */
 export function NotificationsPage() {
-  const { data, user, act, go, perform, busy, admin } = useEdu();
+  const { data, user, act, go, perform, busy, admin, patch } = useEdu();
   const [filter, setFilter] = useState<'all' | 'unread'>('all');
   const list = useMemo(() => (data?.notifications ?? []).filter((n) => filter === 'all' || !n.read), [data?.notifications, filter]);
   const [visible, more] = useLimit(list, 30);
@@ -38,7 +38,7 @@ export function NotificationsPage() {
             <ul className="notif-list">
               {visible.map((n) => (
                 <li key={n.id} className={n.read ? '' : 'unread'}>
-                  <button onClick={async () => { if (!n.read) await act('notif_read', { id: n.id }, true); if (n.link) go(n.link); }}>
+                  <button onClick={async () => { if (!n.read) { patch((d) => ({ ...d, notifications: d.notifications.map((x) => (x.id === n.id ? { ...x, read: 1 } : x)) })); act('notif_read', { id: n.id }, true); } if (n.link) go(n.link); }}>
                     <Pill tone={n.read ? '' : 'info'}>{TYPE_LABEL[n.type] || '알림'}</Pill>
                     <span><b>{n.title}</b>{n.body && <p>{n.body}</p>}</span>
                     <small>{relTime(n.created)}</small>

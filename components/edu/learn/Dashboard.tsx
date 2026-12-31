@@ -3,9 +3,9 @@ import { BookOpen, CheckCircle2, Clock, Trophy, Play, ChevronRight, Flame, Targe
 import { todayPlan, weekDays, dday, ddayLabel } from '../../../lib/insights';
 import { useState } from 'react';
 import { useEdu } from '../../../lib/edu-store';
-import { fmt, fmtLong, fmtShort, streak, thisWeek, heatmap, badges, kstDay, kstTime } from '../../../lib/learning';
+import { fmt, fmtLong, fmtShort, streak, thisWeek, heatmap, badges, kstDay } from '../../../lib/learning';
 import { Button, PageHead, Ring, StatCard, Pill } from '../ui';
-import { fmtDT } from './EventsPaths';
+import { fmtDT, eventTimes } from './EventsPaths';
 import { CourseCard } from '../public/CourseCard';
 
 export function Heatmap({ weeks = 16 }: { weeks?: number }) {
@@ -54,7 +54,7 @@ export function Dashboard() {
   const inProgress = courses.filter((c) => { const p = pct(c.id); return p > 0 && p < 100; });
   const recommended = courses.filter((c) => pct(c.id) === 0).slice(0, 3);
   const hour = new Date().getHours();
-  const greeting = hour < 12 ? '좋은 아침이에요' : hour < 18 ? '오늘도 한 단계 성장해요' : '오늘 하루도 수고했어요';
+  const greeting = hour < 5 ? '늦은 시간까지 수고 많아요' : hour < 12 ? '좋은 아침이에요' : hour < 18 ? '오늘도 한 단계 성장해요' : '오늘 하루도 수고했어요';
 
   return (
     <>
@@ -131,7 +131,7 @@ export function Dashboard() {
 
       {revise > 0 && <div className="info-note warn"><ClipboardList size={16} /> 보완 요청을 받은 과제가 {revise}개 있어요. <button className="text-link" onClick={() => go('/learn/assignments')}>피드백 확인하기</button></div>}
 
-      {(() => { const up = data.events.filter((e) => kstTime(e.ends || e.starts).getTime() > nowMs).sort((a, b) => a.starts.localeCompare(b.starts))[0]; return up ? (
+      {(() => { const up = data.events.filter((e) => eventTimes(e).end.getTime() > nowMs).sort((a, b) => a.starts.localeCompare(b.starts))[0]; return up ? (
         <div className="event-banner"><CalendarDays size={20} /><div><b>{up.title}</b><small>{fmtDT(up.starts)} · {up.mine ? '참석 신청 완료' : `${up.going}명 참석 예정`}</small></div><Button small secondary={!!up.mine} onClick={() => go('/learn/events')}>{up.mine ? '일정 보기' : '참석 신청'}</Button></div>
       ) : null; })()}
       <div className="dash-two">

@@ -674,6 +674,29 @@ check('보안 헤더(nosniff·X-Frame-Options)', r.headers.get('x-content-type-o
   r = await A.call('member', { id: 'no-such-user', status: 'active' });
   check('없는 회원 상태 변경 → 400', r.status === 400, String(r.status));
 
+  // 진행 중인 일정(종료 시각 없음 → 시작 후 1시간까지)은 늦게라도 신청할 수 있다
+  const kstAt = (min) => new Date(Date.now() + 9 * 3600000 + min * 60000).toISOString().slice(0, 16);
+  const mk = async (d) => (await A.call('event', { title: '진행 점검', notify: false, ...d })).json.id;
+  const evs = [await mk({ starts: kstAt(-10) }), await mk({ starts: kstAt(-70) }), await mk({ starts: kstAt(-90), ends: kstAt(-10) })];
+  const late = []; for (const e of evs) late.push((await U[0].call('rsvp', { eventId: e })).status);
+  check('시작 10분 뒤 참석 신청 가능 · 끝난 일정은 불가', late.join() === '200,400,400', late.join());
+  for (const e of evs) await A.call('event_delete', { id: e });
+
+  // 과정 복제: 첨부 자료도 복제되고, 한쪽을 지워도 다른 쪽 파일은 남는다
+  await fetch(`${BASE}/api/upload?lessonId=${L.id}&kind=file&name=dup.txt`, { method: 'POST', headers: { 'Content-Type': 'text/plain', cookie: jar.admin }, body: 'hello-file' });
+  const dup = (await A.call('course_duplicate', { id: cid })).json.id;
+  const gd = (await A.get()).json, dupLessons = new Set(gd.lessons.filter((l) => l.course_id === dup).map((l) => l.id));
+  const copy = gd.lessonFiles.find((f) => dupLessons.has(f.lesson_id) && f.name === 'dup.txt'), orig = gd.lessonFiles.find((f) => f.lesson_id === L.id && f.name === 'dup.txt');
+  const file = (f, h = {}) => fetch(BASE + '/api/media/' + f?.id, { headers: { cookie: jar.admin, ...h } });
+  check('과정 복제: 첨부 자료도 복제', !!copy && (await (await file(copy)).text()) === 'hello-file');
+  const tail = await file(orig, { range: 'bytes=-4' });
+  check('파일 끝부분 요청(bytes=-4)', tail.status === 206 && (await tail.text()) === 'file', String(tail.status));
+  await A.call('course_delete', { id: dup });
+  check('복제본을 지워도 원본 첨부 자료 유지', (await file(orig)).status === 200);
+  await A.call('lesson_file_delete', { id: orig.id });
+  r = await fetch(BASE + '/api/auth/kakao/callback?error=access_denied&state=x', { redirect: 'manual' });
+  check('소셜 로그인 취소 → 취소 안내', /oauth=cancelled/.test(r.headers.get('location') || ''));
+
   // 비공개 과정
   const pc = (await A.call('course', { title: '비공개 점검 과정', published: 0 })).json.id || (await A.get()).json.courses.find((c) => c.title === '비공개 점검 과정').id;
   await A.call('lesson', { course_id: pc, title: '비공개 강의', duration: 60, video: '', questions: '[]', chapters: '[]', position: 1 });

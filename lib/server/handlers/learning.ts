@@ -184,13 +184,17 @@ export async function progressReset({ body, user }: AuthedCtx) {
 }
 
 /** 라이브 세션 참석 신청/취소 */
+/** 끝난 일정인지 — 종료 시각이 없으면 화면과 같이 시작 후 1시간까지 진행 중으로 본다(시작 직후 늦게 신청하는 교육생 허용) */
+export function eventEnded(ev: { starts: string; ends?: string }, t = Date.now()) {
+  const at = (s: string) => new Date(s.slice(0, 16) + ':00+09:00').getTime();
+  return (ev.ends ? at(ev.ends) : at(ev.starts) + 3600000) < t;
+}
 export async function rsvp({ body, user }: AuthedCtx) {
   const id = str(body.eventId, 100);
   const ev = await first<any>('SELECT * FROM events WHERE id=?', id);
   if (!ev) throw new HttpError(404, '일정을 찾을 수 없습니다.');
   const existingRsvp = await first('SELECT 1 FROM event_rsvps WHERE event_id=? AND user_id=?', id, user.id);
-  const kstNow = new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 16);
-  if (!existingRsvp && String(ev.ends || ev.starts) < kstNow) throw new HttpError(400, '이미 끝난 일정입니다.');
+  if (!existingRsvp && eventEnded(ev)) throw new HttpError(400, '이미 끝난 일정입니다.');
   if (ev.cohort_id) {
     const m = await first('SELECT 1 FROM memberships WHERE user_id=? AND cohort_id=?', user.id, ev.cohort_id);
     if (!m && user.role === 'student') throw new HttpError(403, '해당 기수 교육생만 신청할 수 있습니다.');

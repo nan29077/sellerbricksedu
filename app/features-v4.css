@@ -138,3 +138,19 @@ html.app-ready .seo-fallback{display:none}
 /* 소개 화면 배너 점: 보이는 크기는 그대로 두고 위아래로 누르는 영역만 넓힌다 */
 .intro-dots button{position:relative}
 .intro-dots button::after{content:"";position:absolute;inset:-14px -3px}
+
+/* ───────── v10 점검 (2027-01-01) ───────── */
+/* PC 상단 알림 종: 숫자 배지가 종 아이콘을 덮던 것을 오른쪽 위로 비켜 놓고 누르는 영역도 키운다 */
+@media(min-width:761px){
+  .portal-header .bell{display:inline-flex;align-items:center;justify-content:center;min-width:40px;min-height:40px}
+  .portal-header .bell .bell-badge{top:1px;right:0}
+}
+/* 제목·꼬리표 앞 아이콘이 글자 위로 줄바꿈되던 곳 */
+.dashboard-bottom .section-heading h3,.account-settings .panel>h2{display:flex;align-items:center;gap:7px}
+.dashboard-bottom .section-heading h3 svg,.account-settings .panel>h2 svg{flex:none}
+/* 휴대폰 배지 목록: 한 줄에 하나씩 길게 늘어지지 않게 두 칸으로 */
+@media(max-width:760px){
+  .badge-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .badge-card{padding:14px 10px}
+}
+.progress-label>span svg{display:inline;vertical-align:-2px}
