@@ -83,3 +83,12 @@ node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1
 - **본인 확인 실패 제한**: 로그인한 상태에서 현재 비밀번호(변경·탈퇴)나 2단계 인증 코드(켜기·해제)를 15분 안에 8번 틀리면 15분 동안 잠깁니다.
 - **CSS 주의**: Tailwind 유틸리티와 같은 이름의 클래스(`ring`, `container`, `inline` 등)를 새로 만들지 마세요 — 유틸리티 스타일이 섞여 들어옵니다(진도 링의 사각 테두리가 이 때문이었습니다, 지금은 `ring-chart`). 그리드 칸에는 `min-width:0` 을 잊지 마세요.
 - **점검 스크립트**: `smoke-test.mjs`(API 170항목), `ui-sim.mjs`(49항목 — 360·390·768·1024px 화면 넘침 점검 추가), `flow-sim.mjs`(16항목).
+
+## v8 점검 메모 (2026-12-31)
+
+- **일정 시각은 한국 시간 기준**: `events.starts/ends`(`YYYY-MM-DDTHH:mm`)는 한국 시간으로 저장되고 서버 알림도 KST로 비교합니다. 화면에서는 `new Date(e.starts)` 대신 `kstTime(e.starts)`(lib/learning.ts)로 읽어야 해외 기기에서도 남은 시간·종료 여부·캘린더 내보내기가 맞습니다. 표시는 항상 한국 시간, 해외 기기에는 '(한국 시간)' 꼬리표.
+- **강의 노트 저장**: 입력 후 1.5초 자동 저장에 더해, 다른 화면으로 이동할 때 즉시 저장하고 탭을 닫을 때(pagehide·화면 숨김)는 sendBeacon 으로 보냅니다.
+- **강의 목차(1000px 이하)**: `강의 목차` 버튼으로 접고 펼칩니다(`.curriculum-sidebar.open`). 넓은 화면은 항상 펼침.
+- **모달 제목**: 새로 만들 때와 고칠 때 제목이 다릅니다(Modals.tsx `NEW_TITLES`/`EDIT_TITLES`, `editor.id` 유무로 구분).
+- **아이콘만 있는 버튼**에는 `title` 또는 `aria-label` 을 붙입니다(화면 낭독기·툴팁).
+- **점검 스크립트**: `smoke-test.mjs`(API 170항목), `ui-sim.mjs`(57항목 — S5: 시간대·노트 저장·모바일 목차·게시글 재시도 추가), `flow-sim.mjs`(16항목).

@@ -118,8 +118,10 @@ function Router() {
 }
 
 function Home() {
-  const { go } = useEdu();
-  return <MainIntroduction go={go} />;
+  const { go, courses, data } = useEdu();
+  // 소개 화면의 단계별 '과정 보기'는 기본 과정 주소로 연결된다 — 그 과정을 지웠거나 비공개로 돌렸으면 과정 목록으로 보낸다
+  const safeGo = (p: string) => { const m = p.match(/^\/course\/([^/?]+)$/); go(m && data && !courses.some((c) => c.id === m[1]) ? '/courses' : p); };
+  return <MainIntroduction go={safeGo} />;
 }
 
 export default function Edu() {

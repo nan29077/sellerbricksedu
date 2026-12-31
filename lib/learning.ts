@@ -18,6 +18,13 @@ export const relTime = (iso: string) => {
 
 /** KST 기준 YYYY-MM-DD */
 export const kstDay = (d = new Date()) => new Date(d.getTime() + 9 * 3600 * 1000).toISOString().slice(0, 10);
+/**
+ * 일정 시각('YYYY-MM-DDTHH:mm')은 한국 시간 기준으로 저장된다(서버 알림도 KST로 비교).
+ * 기기 시간대가 한국이 아니어도 같은 순간으로 해석하도록 +09:00 을 붙여 읽는다. 시간대가 이미 붙은 값은 그대로.
+ */
+export const kstTime = (s: string) => new Date(/(Z|[+-]\d\d:?\d\d)$/i.test(s) ? s : (s.length <= 10 ? s + 'T00:00' : s) + '+09:00');
+/** 기기 시간대가 한국(UTC+9)이 아닌지 — 일정 시각 옆에 '한국 시간' 안내를 붙일 때 사용 */
+export const outsideKst = () => new Date().getTimezoneOffset() !== -540;
 export const addDays = (day: string, n: number) => {
   const d = new Date(day + 'T00:00:00Z');
   d.setUTCDate(d.getUTCDate() + n);

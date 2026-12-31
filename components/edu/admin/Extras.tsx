@@ -16,7 +16,7 @@ export function AdminFaqs() {
         <div className="panel faq-admin" key={f.id}>
           <div className="between"><h3><HelpCircle size={16} className="purple" /> {f.question}</h3><Pill tone={f.published ? 'good' : ''}>{f.published ? '공개' : '비공개'}</Pill></div>
           <p className="note-text">{f.answer}</p>
-          <div className="admin-actions"><Button small secondary onClick={() => openModal('faq', f)}><PenLine size={14} /> 편집</Button><Button small secondary onClick={() => perform('faq', { ...f, published: f.published ? 0 : 1 }, f.published ? '비공개로 바꿨습니다. 공개 화면에서 숨겨져요.' : '공개했습니다.')}>{f.published ? <><EyeOff size={14} /> 비공개</> : <><Eye size={14} /> 공개</>}</Button><Button small secondary danger onClick={async () => { if (await ask('FAQ를 삭제할까요?', undefined, { danger: true, confirmLabel: '삭제' })) perform('faq_delete', { id: f.id }, '삭제했습니다.'); }}><Trash2 size={14} /></Button></div>
+          <div className="admin-actions"><Button small secondary onClick={() => openModal('faq', f)}><PenLine size={14} /> 편집</Button><Button small secondary onClick={() => perform('faq', { ...f, published: f.published ? 0 : 1 }, f.published ? '비공개로 바꿨습니다. 공개 화면에서 숨겨져요.' : '공개했습니다.')}>{f.published ? <><EyeOff size={14} /> 비공개</> : <><Eye size={14} /> 공개</>}</Button><Button small secondary danger title="FAQ 삭제" onClick={async () => { if (await ask('FAQ를 삭제할까요?', undefined, { danger: true, confirmLabel: '삭제' })) perform('faq_delete', { id: f.id }, '삭제했습니다.'); }}><Trash2 size={14} /></Button></div>
         </div>
       )) : <Empty title="FAQ가 없어요" icon={HelpCircle} />}
     </>

@@ -3,7 +3,7 @@ import { BookOpen, CheckCircle2, Clock, Trophy, Play, ChevronRight, Flame, Targe
 import { todayPlan, weekDays, dday, ddayLabel } from '../../../lib/insights';
 import { useState } from 'react';
 import { useEdu } from '../../../lib/edu-store';
-import { fmt, fmtLong, fmtShort, streak, thisWeek, heatmap, badges, kstDay } from '../../../lib/learning';
+import { fmt, fmtLong, fmtShort, streak, thisWeek, heatmap, badges, kstDay, kstTime } from '../../../lib/learning';
 import { Button, PageHead, Ring, StatCard, Pill } from '../ui';
 import { fmtDT } from './EventsPaths';
 import { CourseCard } from '../public/CourseCard';
@@ -131,7 +131,7 @@ export function Dashboard() {
 
       {revise > 0 && <div className="info-note warn"><ClipboardList size={16} /> 보완 요청을 받은 과제가 {revise}개 있어요. <button className="text-link" onClick={() => go('/learn/assignments')}>피드백 확인하기</button></div>}
 
-      {(() => { const up = data.events.filter((e) => new Date(e.ends || e.starts).getTime() > nowMs).sort((a, b) => a.starts.localeCompare(b.starts))[0]; return up ? (
+      {(() => { const up = data.events.filter((e) => kstTime(e.ends || e.starts).getTime() > nowMs).sort((a, b) => a.starts.localeCompare(b.starts))[0]; return up ? (
         <div className="event-banner"><CalendarDays size={20} /><div><b>{up.title}</b><small>{fmtDT(up.starts)} · {up.mine ? '참석 신청 완료' : `${up.going}명 참석 예정`}</small></div><Button small secondary={!!up.mine} onClick={() => go('/learn/events')}>{up.mine ? '일정 보기' : '참석 신청'}</Button></div>
       ) : null; })()}
       <div className="dash-two">
@@ -166,7 +166,7 @@ export function Dashboard() {
           <GraduationCap size={32} />
           <h3>첫 방송까지, 함께 준비해요.</h3>
           <p>무엇부터 시작할지 고민이라면<br />셀러 입문 과정부터 차근차근 배워보세요.</p>
-          <Button secondary small onClick={() => go('/course/start')}>입문 과정 보기</Button>
+          <Button secondary small onClick={() => { const intro = courses.find((c) => c.id === 'start') || courses.find((c) => c.category === '입문'); go(intro ? '/course/' + intro.id : '/learn/courses'); }}>입문 과정 보기</Button>
         </div>
       </div>
     </>

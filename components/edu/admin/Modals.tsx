@@ -5,7 +5,7 @@ import { uploadLessonFile } from '../../../lib/upload';
 import { detectDuration, videoSource } from '../../../lib/video';
 import { downloadCsv } from '../../../lib/learning';
 import { useEdu } from '../../../lib/edu-store';
-import { CATEGORIES, LEVELS, PLATFORMS, platformName, fmt } from '../../../lib/learning';
+import { CATEGORIES, LEVELS, PLATFORMS, platformName, fmt, outsideKst } from '../../../lib/learning';
 import { Button, Modal, Pill } from '../ui';
 import { localGet, localPut } from '../../../lib/insights';
 
@@ -34,7 +34,10 @@ export function EduModals() {
   const close = () => { void closeModal(); };
   const set = (k: string, v: any) => setEditor({ ...editor, [k]: v });
   const wide = ['lesson', 'progress', 'import', 'announcement', 'assignment', 'post', 'event', 'path', 'invite_bulk', 'content_import'].includes(modal.type);
-  const title = modal.type === 'progress' ? `${modal.user?.name}님의 학습 현황` : modal.type === 'ai' && editor.mode === 'chapters' ? TITLES.ai_chapters : TITLES[modal.type] || '설정';
+  // 새로 만드는 창과 고치는 창의 제목을 구분한다 (예: '교육 과정 등록' / '교육 과정 편집')
+  const NEW_TITLES: Record<string, string> = { course: '교육 과정 등록', cohort: '교육 기수 등록', assignment: '과제 등록', faq: 'FAQ 추가', path: '학습 경로 등록', event: '라이브 세션·일정 등록' };
+  const EDIT_TITLES: Record<string, string> = { post: '라운지 글 수정', announcement: '공지 수정', faq: 'FAQ 편집', path: '학습 경로 편집', event: '라이브 세션·일정 편집' };
+  const title = modal.type === 'progress' ? `${modal.user?.name}님의 학습 현황` : modal.type === 'ai' && editor.mode === 'chapters' ? TITLES.ai_chapters : (editor?.id ? EDIT_TITLES[modal.type] : NEW_TITLES[modal.type]) || TITLES[modal.type] || '설정';
 
   const actionOf: Record<string, string> = { post: 'post', event: 'event', path: 'path', faq: 'faq', invite_bulk: 'invite_bulk', content_import: 'content_import', nudge: 'nudge', channel: 'channel', course: 'course', lesson: 'lesson', cohort: 'cohort', reply: 'reply', announcement: 'announcement', assignment: 'assignment', review_submission: 'review_submission', import: 'lessons_import', invite: 'invite' };
   const successOf: Record<string, string> = { post: '게시글을 저장했습니다.', event: '일정을 저장했습니다.', path: '학습 경로를 저장했습니다.', faq: 'FAQ를 저장했습니다.', invite_bulk: '일괄 등록을 완료했습니다.', content_import: '콘텐츠를 가져왔습니다.', nudge: '알림을 보냈습니다.', reply: '답변을 등록했습니다. 교육생에게 알림이 전달됩니다.', announcement: '공지를 저장했습니다.', review_submission: '검토 결과를 저장했습니다. 교육생에게 알림이 전달됩니다.', import: '강의를 일괄 등록했습니다.', invite: '교육생을 등록했습니다. 비밀번호 재설정 링크를 전달해 주세요.' };
@@ -180,7 +183,7 @@ export function EduModals() {
             <label>제목<input required value={editor.title} onChange={(e) => set('title', e.target.value)} placeholder="예: 1기 오리엔테이션 라이브" /></label>
             <label>안내<textarea rows={4} value={editor.description} onChange={(e) => set('description', e.target.value)} /></label>
             <div className="form-two">
-              <label>시작<input type="datetime-local" required value={editor.starts} onChange={(e) => set('starts', e.target.value)} /></label>
+              <label>시작{outsideKst() ? ' (한국 시간 기준)' : ''}<input type="datetime-local" required value={editor.starts} onChange={(e) => set('starts', e.target.value)} /></label>
               <label>종료 (선택)<input type="datetime-local" value={editor.ends} min={editor.starts || undefined} onChange={(e) => set('ends', e.target.value)} /></label>
             </div>
             <div className="form-two">

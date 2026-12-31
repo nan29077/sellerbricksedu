@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { Plus, PenLine, Copy, Trash2, GripVertical, Eye, EyeOff, Video, Search, Upload, ArrowUp, ArrowDown, Sparkles } from 'lucide-react';
 import { useEdu } from '../../../lib/edu-store';
-import { CATEGORIES, fmt, fmtLong } from '../../../lib/learning';
+import { CATEGORIES, fmt, fmtLong, matchText } from '../../../lib/learning';
 import { Button, Empty, PageHead, Pill, Tabs } from '../ui';
 
 /** 드래그 정렬 공통 훅 */
@@ -89,7 +89,9 @@ function CourseLessonList({ courseId, search, onlyMissing }: { courseId: string;
   const c = courses.find((x) => x.id === courseId)!;
   const items = ls(courseId);
   const dnd = useDragSort(items.map((l) => l.id), (ids) => perform('reorder', { table: 'lessons', ids }, '강의 순서를 저장했습니다.'));
-  const shown = dnd.list.map((id) => items.find((l) => l.id === id)!).filter((l) => l && l.title.toLowerCase().includes(search.trim().toLowerCase()) && (!onlyMissing || !l.video));
+  const shown = dnd.list.map((id) => items.find((l) => l.id === id)!).filter((l) => l && matchText(search, l.title, l.section) && (!onlyMissing || !l.video));
+  // 검색·필터로 일부만 보일 때는 화살표가 '보이는 목록'의 이웃과 자리를 바꾼다(가려진 강의와 바뀌어 반응이 없어 보이던 문제)
+  const moveShown = (id: string, dir: -1 | 1) => { const i = shown.findIndex((l) => l.id === id), other = shown[i + dir]; if (!other) return; const ids = items.map((l) => l.id); const a = ids.indexOf(id), b = ids.indexOf(other.id); [ids[a], ids[b]] = [ids[b], ids[a]]; perform('reorder', { table: 'lessons', ids }, '강의 순서를 저장했습니다.'); };
   if (!shown.length && (search || onlyMissing)) return null;
   const withAnswers = (l: any) => ({ ...l, chapters: JSON.stringify(l.chapters || [], null, 2), questions: JSON.stringify(data?.questions?.find((q) => q.id === l.id)?.questions || [], null, 2) });
   return (
@@ -108,7 +110,7 @@ function CourseLessonList({ courseId, search, onlyMissing }: { courseId: string;
             <Button secondary small onClick={() => openModal('lesson', withAnswers(l))}><PenLine size={14} /> 편집</Button>
             <Button secondary small onClick={() => openModal('ai', { topic: `${c.title} - ${l.title}: ${l.summary}`, mode: 'quiz', lesson: withAnswers(l) })} title="AI로 확인 문제 생성"><Sparkles size={14} /></Button>
             {superAdmin && <Button secondary small danger onClick={async () => { if (await ask(`'${l.title}' 강의를 삭제할까요?`, '교육생의 진도와 노트가 함께 삭제됩니다.', { danger: true, confirmLabel: '삭제' })) perform('lesson_delete', { id: l.id }, '강의를 삭제했습니다.'); }} title="삭제"><Trash2 size={14} /></Button>}
-            <span className="order-buttons"><button onClick={() => dnd.move(l.id, -1)} aria-label="위로" disabled={i === 0}><ArrowUp size={14} /></button><button onClick={() => dnd.move(l.id, 1)} aria-label="아래로" disabled={i === shown.length - 1}><ArrowDown size={14} /></button></span>
+            <span className="order-buttons"><button onClick={() => moveShown(l.id, -1)} aria-label="위로" disabled={i === 0}><ArrowUp size={14} /></button><button onClick={() => moveShown(l.id, 1)} aria-label="아래로" disabled={i === shown.length - 1}><ArrowDown size={14} /></button></span>
           </div>
         </div>
       )) : <p className="muted">등록된 강의가 없어요.</p>}

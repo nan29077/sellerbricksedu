@@ -3,17 +3,20 @@ import { useState } from 'react';
 import { CalendarDays, MapPin, Video, Users, CheckCircle2, ExternalLink, Route, ChevronRight, ChevronLeft, Play, RotateCcw, Plus, PenLine, Trash2, BellRing, CalendarPlus, List, PlayCircle, Flag } from 'lucide-react';
 import { pace, eta } from '../../../lib/insights';
 import { useEdu } from '../../../lib/edu-store';
-import { fmtLong, fmtShort } from '../../../lib/learning';
+import { fmtLong, fmtShort, kstTime, kstDay, outsideKst } from '../../../lib/learning';
 import type { EduEvent } from '../../../lib/types';
 import { Button, Empty, PageHead, Pill, Ring, Tabs } from '../ui';
 
-export const fmtDT = (s: string) => { if (!s) return ''; const d = new Date(s); return d.toLocaleString('ko-KR', { ...(d.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' as const } : {}), month: 'long', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit' }); };
-const isPast = (e: EduEvent) => new Date(e.ends || e.starts).getTime() < Date.now() - 3600000;
-const isSoon = (e: EduEvent) => { const d = new Date(e.starts).getTime() - Date.now(); return d > 0 && d < 86400000; };
-const isLive = (e: EduEvent) => { const s = new Date(e.starts).getTime(), n = Date.now(); return n >= s && n <= eventTimes(e).end.getTime(); };
+const KST = 'Asia/Seoul';
+/** 일정 시각 표시 — 항상 한국 시간으로(해외에서 접속하면 '한국 시간' 꼬리표), 올해가 아니면 연도 포함 */
+export const fmtDT = (s: string, tag = true) => { if (!s) return ''; return kstTime(s).toLocaleString('ko-KR', { timeZone: KST, ...(s.slice(0, 4) !== kstDay().slice(0, 4) ? { year: 'numeric' as const } : {}), month: 'long', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit' }) + (tag && outsideKst() ? ' (한국 시간)' : ''); };
+const fmtTime = (s: string) => kstTime(s).toLocaleTimeString('ko-KR', { timeZone: KST, hour: '2-digit', minute: '2-digit' });
+const isPast = (e: EduEvent) => kstTime(e.ends || e.starts).getTime() < Date.now() - 3600000;
+const isSoon = (e: EduEvent) => { const d = kstTime(e.starts).getTime() - Date.now(); return d > 0 && d < 86400000; };
+const isLive = (e: EduEvent) => { const s = kstTime(e.starts).getTime(), n = Date.now(); return n >= s && n <= eventTimes(e).end.getTime(); };
 /** 시작까지 남은 시간 표시 */
 function countdown(e: EduEvent) {
-  const d = new Date(e.starts).getTime() - Date.now();
+  const d = kstTime(e.starts).getTime() - Date.now();
   if (d <= 0) return '';
   const h = Math.floor(d / 3600000), m = Math.floor((d % 3600000) / 60000);
   if (h >= 48) return `${Math.floor(h / 24)}일 후`;
@@ -24,8 +27,8 @@ function countdown(e: EduEvent) {
 const icsDate = (d: Date) => d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
 const icsEsc = (t: string) => t.replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/[,;]/g, (m) => '\\' + m);
 function eventTimes(e: EduEvent) {
-  const start = new Date(e.starts);
-  const end = e.ends ? new Date(e.ends) : new Date(start.getTime() + 3600000);
+  const start = kstTime(e.starts);
+  const end = e.ends ? kstTime(e.ends) : new Date(start.getTime() + 3600000);
   return { start, end: end > start ? end : new Date(start.getTime() + 3600000) };
 }
 function eventDetails(e: EduEvent, withLink: boolean) {
@@ -56,11 +59,11 @@ export function EventCard({ e, adminView = false }: { e: EduEvent; adminView?: b
   const attendees = (data?.rsvps ?? []).filter((r) => r.event_id === e.id);
   return (
     <div className={'panel event-card ' + (past ? 'past' : '') + (isSoon(e) ? ' soon' : '')}>
-      <div className="event-date"><b>{new Date(e.starts).getDate()}</b><small>{new Date(e.starts).toLocaleDateString('ko-KR', { month: 'short' })}</small></div>
+      <div className="event-date"><b>{Number(e.starts.slice(8, 10))}</b><small>{Number(e.starts.slice(5, 7))}월</small></div>
       <div className="event-body">
         <div className="qa-meta">{e.cohort_name ? <Pill>{e.cohort_name}</Pill> : <Pill tone="info">전체</Pill>}{isLive(e) ? <Pill tone="bad">● 진행 중</Pill> : isSoon(e) ? <Pill tone="warn">{countdown(e)}</Pill> : !past && <Pill>{countdown(e)}</Pill>}{past && <Pill>종료</Pill>}{e.replay && <Pill tone="good">다시보기</Pill>}{e.capacity > 0 && <Pill>{e.going}/{e.capacity}명</Pill>}</div>
         <h3>{e.title}</h3>
-        <p className="event-when"><CalendarDays size={14} /> {fmtDT(e.starts)}{e.ends ? ` ~ ${new Date(e.ends).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })}` : ''}{e.location && <> · <MapPin size={13} /> {e.location}</>}</p>
+        <p className="event-when"><CalendarDays size={14} /> {fmtDT(e.starts, false)}{e.ends ? ` ~ ${fmtTime(e.ends)}` : ''}{outsideKst() ? ' (한국 시간)' : ''}{e.location && <> · <MapPin size={13} /> {e.location}</>}</p>
         {e.description && <p className="note-text clamp">{e.description}</p>}
         <div className="admin-actions">
           {!adminView && !past && <Button small={true} secondary={!!e.mine} disabled={busy} onClick={() => perform('rsvp', { eventId: e.id }, e.mine ? '참석 신청을 취소했습니다.' : '참석 신청을 완료했습니다. 시작 전 알림을 보내드려요.')}>{e.mine ? <><CheckCircle2 size={14} /> 신청 완료 · 취소</> : <><Users size={14} /> 참석 신청</>}</Button>}
@@ -73,7 +76,7 @@ export function EventCard({ e, adminView = false }: { e: EduEvent; adminView?: b
             <Button small secondary onClick={() => openModal('event', { ...e, cohortId: e.cohort_id || '' })}><PenLine size={14} /> 편집</Button>
             <Button small secondary onClick={async () => { try { const r = await act('event_remind', { id: e.id }); setToast(`${r.count}명에게 리마인드를 보냈습니다.`); } catch (err: any) { setToast(err.message, 'error'); } }} disabled={!e.going}><BellRing size={14} /> 리마인드 ({e.going})</Button>
             {attendees.length > 0 && <details className="attendees"><summary>참석자 {attendees.length}명</summary><ul>{attendees.map((a) => <li key={a.user_id}>{a.name} <small>{a.email}</small></li>)}</ul></details>}
-            <Button small secondary danger onClick={async () => { if (await ask('일정을 삭제할까요?', '참석 신청도 함께 삭제됩니다.', { danger: true, confirmLabel: '삭제' })) perform('event_delete', { id: e.id }, '일정을 삭제했습니다.'); }}><Trash2 size={14} /></Button>
+            <Button small secondary danger title="일정 삭제" onClick={async () => { if (await ask('일정을 삭제할까요?', '참석 신청도 함께 삭제됩니다.', { danger: true, confirmLabel: '삭제' })) perform('event_delete', { id: e.id }, '일정을 삭제했습니다.'); }}><Trash2 size={14} /></Button>
           </>}
         </div>
       </div>
@@ -89,9 +92,10 @@ function MonthCalendar({ events, adminView }: { events: EduEvent[]; adminView: b
   const key = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   const first = new Date(y, m, 1), offset = (first.getDay() + 6) % 7, daysIn = new Date(y, m + 1, 0).getDate();
   const cells = Array.from({ length: Math.ceil((offset + daysIn) / 7) * 7 }, (_, i) => { const n = i - offset + 1; return n >= 1 && n <= daysIn ? new Date(y, m, n) : null; });
-  const byDay = (k: string) => events.filter((e) => key(new Date(e.starts)) === k);
-  const today = key(new Date());
-  const list = picked ? byDay(picked) : events.filter((e) => { const d = new Date(e.starts); return d.getFullYear() === y && d.getMonth() === m; }).sort((a, b) => a.starts.localeCompare(b.starts));
+  // 일정 날짜는 저장된 한국 시간 날짜 그대로 비교한다
+  const byDay = (k: string) => events.filter((e) => e.starts.slice(0, 10) === k);
+  const today = kstDay();
+  const list = picked ? byDay(picked) : events.filter((e) => e.starts.slice(0, 7) === `${y}-${String(m + 1).padStart(2, '0')}`).sort((a, b) => a.starts.localeCompare(b.starts));
   return (
     <>
       <div className="panel month-cal">
@@ -164,7 +168,7 @@ export function PathsPage({ adminView = false }: { adminView?: boolean }) {
             <ol className="path-steps">
               {cs.map((c, i) => { const v = pct(c.id); return <li key={c.id} className={v === 100 ? 'done' : v > 0 ? 'active' : ''}><span>{v === 100 ? <CheckCircle2 size={15} /> : i + 1}</span><button onClick={() => go('/course/' + c.id)}><b>{c.title}</b><small>{c.category} · {ls(c.id).length}강{!adminView && v > 0 ? ` · ${v}%` : ''}</small></button><ChevronRight size={14} /></li>; })}
             </ol>
-            {adminView && <div className="admin-actions"><Button small secondary onClick={() => openModal('path', { ...p })}><PenLine size={14} /> 편집</Button>{superAdmin && <Button small secondary danger onClick={async () => { if (await ask('학습 경로를 삭제할까요?', undefined, { danger: true, confirmLabel: '삭제' })) perform('path_delete', { id: p.id }, '삭제했습니다.'); }}><Trash2 size={14} /></Button>}</div>}
+            {adminView && <div className="admin-actions"><Button small secondary onClick={() => openModal('path', { ...p })}><PenLine size={14} /> 편집</Button>{superAdmin && <Button small secondary danger title="학습 경로 삭제" onClick={async () => { if (await ask('학습 경로를 삭제할까요?', undefined, { danger: true, confirmLabel: '삭제' })) perform('path_delete', { id: p.id }, '삭제했습니다.'); }}><Trash2 size={14} /></Button>}</div>}
           </div>
         );
       }) : <Empty title="등록된 학습 경로가 없어요" icon={Route} />}

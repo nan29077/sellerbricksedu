@@ -57,7 +57,7 @@ export function AdminCohorts() {
                 <Button small secondary onClick={() => openModal('cohort', c)}><PenLine size={14} /> 편집</Button>
                 <Button small secondary onClick={() => go('/admin/members?cohort=' + c.id)}>교육생 {ids.length}명</Button>
                 <Button small secondary onClick={() => openModal('announcement', { title: '', body: '', cohortId: c.id, pinned: 0 })}><Megaphone size={14} /> 공지</Button>
-                {superAdmin && <Button small secondary danger onClick={async () => { if (await ask(`'${c.name}' 기수를 삭제할까요?`, '소속 교육생은 미배정 상태가 됩니다.', { danger: true, confirmLabel: '삭제' })) perform('cohort_delete', { id: c.id }, '기수를 삭제했습니다.'); }}><Trash2 size={14} /></Button>}
+                {superAdmin && <Button small secondary danger title="기수 삭제" onClick={async () => { if (await ask(`'${c.name}' 기수를 삭제할까요?`, '소속 교육생은 미배정 상태가 됩니다.', { danger: true, confirmLabel: '삭제' })) perform('cohort_delete', { id: c.id }, '기수를 삭제했습니다.'); }}><Trash2 size={14} /></Button>}
               </div>
             </div>
           );
@@ -85,7 +85,7 @@ export function AdminAnnouncements() {
           <div className="admin-actions">
             <Button small secondary onClick={() => openModal('announcement', { ...a, cohortId: a.cohort_id || '' })}><PenLine size={14} /> 편집</Button>
             <Button small secondary onClick={() => perform('announcement', { ...a, cohortId: a.cohort_id || '', pinned: a.pinned ? 0 : 1 }, a.pinned ? '고정을 해제했습니다.' : '상단에 고정했습니다.')}><Pin size={14} /> {a.pinned ? '고정 해제' : '고정'}</Button>
-            <Button small secondary danger onClick={async () => { if (await ask('공지를 삭제할까요?', undefined, { danger: true, confirmLabel: '삭제' })) perform('announcement_delete', { id: a.id }, '공지를 삭제했습니다.'); }}><Trash2 size={14} /></Button>
+            <Button small secondary danger title="공지 삭제" onClick={async () => { if (await ask('공지를 삭제할까요?', undefined, { danger: true, confirmLabel: '삭제' })) perform('announcement_delete', { id: a.id }, '공지를 삭제했습니다.'); }}><Trash2 size={14} /></Button>
           </div>
         </article>
       )) : <Empty title="등록된 공지가 없어요" description="교육 일정, 기수 안내, 운영 소식을 공지로 전달하세요." icon={Megaphone} />}
@@ -128,7 +128,7 @@ export function AdminAssignments() {
               {a.published ? <Button small secondary onClick={() => remind(a.id, a.title)}><BellRing size={14} /> 미제출자 알림</Button> : null}
               <Button small secondary onClick={() => { setAFilter(a.id); setTab('all'); }}>제출물 보기</Button>
               <Button small secondary onClick={() => perform('assignment', { ...a, courseId: a.course_id, lessonId: a.lesson_id || '', published: a.published ? 0 : 1 }, '공개 설정을 변경했습니다.')}>{a.published ? <><EyeOff size={14} /> 비공개</> : <><Eye size={14} /> 공개</>}</Button>
-              <Button small secondary danger onClick={async () => { if (await ask('과제를 삭제할까요?', '제출물도 함께 삭제됩니다.', { danger: true, confirmLabel: '삭제' })) perform('assignment_delete', { id: a.id }, '과제를 삭제했습니다.'); }}><Trash2 size={14} /></Button>
+              <Button small secondary danger title="과제 삭제" onClick={async () => { if (await ask('과제를 삭제할까요?', '제출물도 함께 삭제됩니다.', { danger: true, confirmLabel: '삭제' })) perform('assignment_delete', { id: a.id }, '과제를 삭제했습니다.'); }}><Trash2 size={14} /></Button>
             </div>
           </div>
         )) : <Empty title="등록된 과제가 없어요" description="과정에 실습 과제를 추가해 배운 내용을 적용하게 하세요." icon={ClipboardList} />
@@ -253,12 +253,12 @@ export function AdminSettings() {
           <label>REST API 키<input name="kakao_client" defaultValue={s.kakao_client || ''} placeholder="카카오 개발자 콘솔 › 앱 키 › REST API 키" /></label>
           <label>Client Secret<input name="kakao_secret" type="password" autoComplete="off" placeholder={s.has_kakao_secret === '1' ? '저장됨 · 변경 시에만 입력' : '카카오 로그인 › 보안 › Client Secret'} /></label>
           {s.has_kakao_secret === '1' && <label className="check-label"><input type="checkbox" name="clear_kakao_secret" /><span>저장된 카카오 Secret 삭제</span></label>}
-          <p className="small-muted">Redirect URI: <code>{origin}/api/auth/kakao/callback</code> <button type="button" className="text-link" onClick={() => copy(`${origin}/api/auth/kakao/callback`)}><Copy size={12} /></button> · 동의 항목: 닉네임, 이메일</p>
+          <p className="small-muted">Redirect URI: <code>{origin}/api/auth/kakao/callback</code> <button type="button" className="text-link" aria-label="카카오 Redirect URI 복사" title="복사" onClick={() => copy(`${origin}/api/auth/kakao/callback`)}><Copy size={12} /></button> · 동의 항목: 닉네임, 이메일</p>
           <h4>네이버 로그인 {data.oauth.naver ? <Pill tone="good">연결됨</Pill> : <Pill>미연결</Pill>}</h4>
           <label>Client ID<input name="naver_client" defaultValue={s.naver_client || ''} /></label>
           <label>Client Secret<input name="naver_secret" type="password" autoComplete="off" placeholder={s.has_naver_secret === '1' ? '저장됨 · 변경 시에만 입력' : '네이버 개발자센터 › 애플리케이션'} /></label>
           {s.has_naver_secret === '1' && <label className="check-label"><input type="checkbox" name="clear_naver_secret" /><span>저장된 네이버 Secret 삭제</span></label>}
-          <p className="small-muted">Callback URL: <code>{origin}/api/auth/naver/callback</code> <button type="button" className="text-link" onClick={() => copy(`${origin}/api/auth/naver/callback`)}><Copy size={12} /></button> · 제공 정보: 이메일, 이름/별명</p>
+          <p className="small-muted">Callback URL: <code>{origin}/api/auth/naver/callback</code> <button type="button" className="text-link" aria-label="네이버 Callback URL 복사" title="복사" onClick={() => copy(`${origin}/api/auth/naver/callback`)}><Copy size={12} /></button> · 제공 정보: 이메일, 이름/별명</p>
         </div>
         <div className="panel">
           <h3><Sparkles size={22} /> AI 콘텐츠 제작</h3>

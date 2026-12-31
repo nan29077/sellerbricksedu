@@ -112,3 +112,29 @@ html.app-ready .seo-fallback{display:none}
 }
 .notif-list button{grid-template-columns:auto minmax(0,1fr) auto}
 .notif-list button>span{overflow-wrap:anywhere}
+
+/* ───────── v8 점검 (2026-12-31) ───────── */
+/* 강의 화면 목차: 넓은 화면은 항상 펼침, 1000px 이하(태블릿·모바일)는 버튼으로 접고 펼친다.
+   (이전에는 좁은 화면에서 강의 버튼만 숨기고 섹션 이름만 남아 있었다) */
+.toc-toggle{display:none}
+@media(max-width:1000px){
+  .toc-toggle{display:flex;align-items:center;gap:7px;width:100%;margin-top:12px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;font-size:13px;font-weight:600;color:var(--ink);background:#fff}
+  .toc-toggle small{color:var(--muted);font-weight:500}
+  .toc-toggle svg:last-child{margin-left:auto;transition:transform .15s}
+  .curriculum-sidebar.open .toc-toggle svg:last-child{transform:rotate(180deg)}
+  .curriculum-sidebar:not(.open) .toc-list{display:none}
+  .curriculum-sidebar.open .toc-list{max-height:52vh;overflow-y:auto;margin-top:8px;overscroll-behavior:contain}
+  .curriculum-sidebar.open .side-lesson{display:flex}
+}
+/* 모바일 상단의 메뉴(≡)·알림 버튼: 누르는 영역을 40px 로 (아이콘 크기는 그대로) */
+@media(max-width:760px){
+  .portal-header .mobile-menu,.portal-header .bell{min-width:40px;min-height:40px;align-items:center;justify-content:center}
+  .portal-header .mobile-menu{margin-left:-8px}
+  .portal-header .bell{display:inline-flex;margin-right:-8px}
+  .portal-header .bell .bell-badge{top:4px;right:2px}
+}
+/* 교육생 카드의 선택 상자: 누르는 영역 확대 */
+.select-box{padding:8px;margin:-8px -12px -8px -8px}
+/* 소개 화면 배너 점: 보이는 크기는 그대로 두고 위아래로 누르는 영역만 넓힌다 */
+.intro-dots button{position:relative}
+.intro-dots button::after{content:"";position:absolute;inset:-14px -3px}

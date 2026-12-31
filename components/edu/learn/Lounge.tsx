@@ -49,7 +49,7 @@ export function LoungePage() {
               <div className="post-meta">
                 <button className={p.liked ? 'on' : ''} onClick={() => { patch((d) => ({ ...d, posts: d.posts.map((x) => x.id === p.id ? { ...x, liked: x.liked ? 0 : 1, likes: x.likes + (x.liked ? -1 : 1) } : x) })); act('like', { id: p.id }, true); }}><Heart size={14} fill={p.liked ? 'currentColor' : 'none'} /> {p.likes}</button>
                 <button onClick={() => go('/learn/lounge/' + p.id)}><MessageCircle size={14} /> {p.comments}</button>
-                {(p.user_id === user.id || admin) && <button onClick={async () => { if (await ask('게시글을 삭제할까요?', '댓글도 함께 삭제됩니다.', { danger: true, confirmLabel: '삭제' })) perform('post_delete', { id: p.id }, '게시글을 삭제했습니다.'); }}><Trash2 size={14} /></button>}
+                {(p.user_id === user.id || admin) && <button aria-label="게시글 삭제" title="삭제" onClick={async () => { if (await ask('게시글을 삭제할까요?', '댓글도 함께 삭제됩니다.', { danger: true, confirmLabel: '삭제' })) perform('post_delete', { id: p.id }, '게시글을 삭제했습니다.'); }}><Trash2 size={14} /></button>}
                 {admin && <button onClick={() => perform('post_update', { id: p.id, pinned: p.pinned ? 0 : 1 }, p.pinned ? '고정을 해제했습니다.' : '상단에 고정했습니다.')}><Pin size={14} /> {p.pinned ? '고정 해제' : '고정'}</button>}
               </div>
             </article>
@@ -65,18 +65,21 @@ export function PostPage({ id }: { id: string }) {
   const { data, user, moderator: admin, go, perform, ask, act, openModal, busy, setToast, patch } = useEdu();
   const [detail, setDetail] = useState<{ post: Post & { body: string }; comments: Comment[] } | null>(null);
   const [error, setError] = useState('');
+  const [offline, setOffline] = useState(false);
   const [text, setText] = useState('');
   const [tick, setTick] = useState(0);
   const listItem = data?.posts.find((p) => p.id === id);
   useEffect(() => {
     let alive = true;
-    fetch('/api/edu?post=' + encodeURIComponent(id), { cache: 'no-store', credentials: 'same-origin' }).then(async (r) => { const j: any = await r.json(); if (!alive) return; if (!r.ok) setError(j.error); else setDetail(j); });
+    fetch('/api/edu?post=' + encodeURIComponent(id), { cache: 'no-store', credentials: 'same-origin' }).then(async (r) => { const j: any = await r.json(); if (!alive) return; if (!r.ok) setError(j.error || '게시글을 불러오지 못했습니다.'); else { setError(''); setOffline(false); setDetail(j); } })
+      // 연결이 끊겼을 때: 처음 여는 중이면 안내를 보여 주고, 이미 보고 있던 글은 그대로 둔다
+      .catch(() => { if (alive) setOffline(true); });
     return () => { alive = false; };
     // 수정·고정·잠금·다른 사람의 댓글이 목록 동기화로 바뀌면 상세도 다시 받는다
   }, [id, tick, listItem?.updated, listItem?.pinned, listItem?.locked, listItem?.comments]);
   if (!user) return null;
   if (error) return <Empty title={error} action={<Button small secondary onClick={() => go('/learn/lounge')}>라운지로</Button>} />;
-  if (!detail) return <div className="loading inline"><div className="spinner" /></div>;
+  if (!detail) return offline ? <Empty title="게시글을 불러오지 못했습니다" description="네트워크 연결을 확인한 뒤 다시 시도해 주세요." action={<Button small secondary onClick={() => { setOffline(false); setTick((t) => t + 1); }}>다시 시도</Button>} /> : <div className="loading inline"><div className="spinner" /></div>;
   const { post, comments } = detail;
   const canEdit = post.user_id === user.id || admin;
   return (
@@ -104,7 +107,7 @@ export function PostPage({ id }: { id: string }) {
         ))}
         {post.locked && !admin ? <p className="muted small-muted"><Lock size={13} /> 댓글이 잠긴 게시글입니다.</p> : (
           <form className="comment-form" onSubmit={async (e) => { e.preventDefault(); if (!text.trim()) return; try { await act('comment', { postId: post.id, body: text }); setText(''); setTick((t) => t + 1); } catch (err: any) { setToast(err.message, 'error'); } }}>
-            <textarea rows={2} value={text} onChange={(e) => setText(e.target.value)} placeholder="따뜻한 댓글을 남겨주세요." maxLength={3000} />
+            <textarea rows={2} value={text} onChange={(e) => setText(e.target.value)} placeholder="따뜻한 댓글을 남겨주세요." aria-label="댓글" maxLength={3000} />
             <Button small type="submit" disabled={busy || !text.trim()}><Send size={14} /> 등록</Button>
           </form>
         )}

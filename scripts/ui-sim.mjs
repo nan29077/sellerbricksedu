@@ -268,7 +268,68 @@ async function S4() {
   await ctx.close();
 }
 }
-for (const [n, f] of [['S1', S1], ['S2', S2], ['S3', S3], ['S4', S4]]) { try { await f(); } catch (e) { fail(`[${n}] 시나리오 중단: ${e.message.split('\n')[0]}`); } }
+// ─── S5: v8 점검 항목 — 노트 저장 누락, 모바일 강의 목차, 일정 시간대, 게시글 재시도 ───
+async function S5() {
+  const post = (ctx, data) => ctx.request.post(B + '/api/edu', { data }).then((r) => r.json());
+  const actx = await b.newContext();
+  await adminLogin(actx.request);
+  // 내일 20:00~21:00 (한국 시간) 일정
+  const kst = new Date(Date.now() + 9 * 3600e3 + 86400e3).toISOString().slice(0, 10);
+  const ev = await post(actx, { action: 'event', title: '시간대 점검 세션', description: '', starts: `${kst}T20:00`, ends: `${kst}T21:00`, link: '', location: '온라인', cohortId: '', capacity: 0, notify: false });
+  // 기기 시간대가 달라도 일정은 한국 시간 기준으로 같은 순간·같은 날짜에 보여야 한다
+  for (const tz of ['Asia/Seoul', 'America/New_York']) {
+    const ctx = await b.newContext({ viewport: { width: 1280, height: 900 }, timezoneId: tz, locale: 'ko-KR' });
+    await post(ctx, { action: 'demo', role: 'student' });
+    const p = await ctx.newPage(); watch(p, 'S5 ' + tz);
+    await p.goto(B + '/learn/events', { waitUntil: 'load' }); await t(900);
+    const card = p.locator('.event-card', { hasText: '시간대 점검 세션' }).first();
+    const when = ((await card.locator('.event-when').textContent().catch(() => '')) || '').replace(/\s+/g, ' ');
+    const hrs = Number(((await card.locator('.qa-meta').textContent().catch(() => '')) || '').match(/(\d+)시간/)?.[1] ?? -99);
+    const real = Math.floor((new Date(`${kst}T20:00+09:00`).getTime() - Date.now()) / 3600e3);
+    (/오후 0?8:00/.test(when) && Math.abs(hrs - real) <= 1 && /한국 시간/.test(when) === (tz !== 'Asia/Seoul')) ? pass(`일정 시각·남은 시간: ${tz} 기기에서도 한국 시간 기준`) : fail(`[S5] ${tz} 일정 표시 오류: "${when}" 남은 ${hrs}시간(실제 ${real})`);
+    await ctx.close();
+  }
+  await post(actx, { action: 'event_delete', id: ev.id });
+
+  const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await post(ctx, { action: 'demo', role: 'student' });
+  const p = await ctx.newPage(); watch(p, 'S5 mobile');
+  // 모바일 강의 목차: 접힌 상태에서는 섹션 이름까지 숨기고, 버튼으로 펼친다
+  await p.goto(B + '/lesson/start-2', { waitUntil: 'load' }); await t(900);
+  const closed = !(await p.locator('.side-section').first().isVisible()) && !(await p.locator('.side-lesson').first().isVisible());
+  await p.locator('.toc-toggle').click(); await t(300);
+  (closed && await p.locator('.side-lesson').first().isVisible()) ? pass('모바일 강의 목차 접기/펼치기') : fail('[S5] 모바일 강의 목차가 접히거나 펼쳐지지 않음');
+  await p.locator('.side-lesson').nth(4).click(); await t(700);
+  (!/start-2$/.test(p.url()) && !(await p.locator('.side-lesson').first().isVisible())) ? pass('목차에서 강의 선택 → 이동 후 목차 접힘') : fail('[S5] 목차에서 강의 이동 실패');
+  // 강의 노트: 자동 저장(1.5초) 전에 다른 강의로 넘어가거나 탭을 닫아도 저장
+  const note = async (id) => (await (await ctx.request.get(B + '/api/edu')).json()).progress.find((x) => x.lesson_id === id)?.note;
+  await p.goto(B + '/lesson/start-3', { waitUntil: 'load' }); await t(900);
+  const m1 = '이동 직전 노트 ' + Date.now();
+  await p.locator('textarea[aria-label="강의 노트"]').fill(m1);
+  await p.getByRole('button', { name: /다음 강의/ }).last().click(); await t(1200);
+  (await note('start-3')) === m1 ? pass('노트 입력 직후 다음 강의로 이동해도 저장') : fail('[S5] 이동 직전에 쓴 노트가 저장되지 않음');
+  await p.goto(B + '/lesson/start-4', { waitUntil: 'load' }); await t(900);
+  const m2 = '닫기 직전 노트 ' + Date.now();
+  await p.locator('textarea[aria-label="강의 노트"]').fill(m2);
+  await p.evaluate(() => window.dispatchEvent(new Event('pagehide'))); await t(900);
+  (await note('start-4')) === m2 ? pass('노트 입력 직후 탭을 닫아도(pagehide) 저장') : fail('[S5] 닫기 직전에 쓴 노트가 저장되지 않음');
+  for (const id of ['start-3', 'start-4']) await post(ctx, { action: 'note', lessonId: id, note: '' });
+  // 게시글 상세: 불러오기 실패 시 무한 로딩 대신 다시 시도
+  const pid = (await post(ctx, { action: 'post', category: '자유', title: '재시도 점검 글', body: '본문' })).id;
+  await p.route('**/api/edu?post=*', (r) => r.abort('aborted'));
+  await p.goto(B + '/learn/lounge/' + pid, { waitUntil: 'load' }); await t(1300);
+  const retry = p.getByRole('button', { name: '다시 시도' });
+  const shown = await retry.isVisible();
+  await p.unroute('**/api/edu?post=*');
+  if (shown) { await retry.click(); await t(1000); }
+  (shown && await p.locator('.post-detail h1', { hasText: '재시도 점검 글' }).isVisible()) ? pass('게시글 불러오기 실패 → 다시 시도로 복구') : fail('[S5] 게시글 불러오기 실패 안내/재시도 동작 안 함');
+  await post(ctx, { action: 'post_delete', id: pid });
+  // 없는 과정 주소
+  await p.goto(B + '/course/no-such-course', { waitUntil: 'load' }); await t(700);
+  (await p.getByRole('button', { name: '교육 과정 목록' }).isVisible()) ? pass('없는 과정 주소 → 과정 목록 버튼') : fail('[S5] 없는 과정 화면에 이동 버튼 없음');
+  await ctx.close(); await actx.close();
+}
+for (const [n, f] of [['S1', S1], ['S2', S2], ['S3', S3], ['S4', S4], ['S5', S5]]) { try { await f(); } catch (e) { fail(`[${n}] 시나리오 중단: ${e.message.split('\n')[0]}`); } }
 // ─── 라우트 전수 (역할별) ───
 const studentRoutes = ['/', '/courses', '/course/start', '/guide', '/notices', '/faq', '/verify', '/learn', '/learn/courses', '/learn/paths', '/learn/events', '/learn/assignments', '/learn/bookmarks', '/learn/notes', '/learn/achievements', '/learn/certificates', '/learn/questions', '/learn/notices', '/learn/lounge', '/learn/community', '/learn/settings', '/learn/notifications', '/lesson/start-1', '/lesson/legal-6'];
 const adminRoutes = ['/admin', '/admin/courses', '/admin/videos', '/admin/paths', '/admin/quiz', '/admin/assignments', '/admin/events', '/admin/members', '/admin/cohorts', '/admin/progress', '/admin/questions', '/admin/announcements', '/admin/faqs', '/admin/lounge', '/admin/activity', '/admin/community', '/admin/ai', '/admin/settings', '/admin/notifications', '/admin/account-settings'];

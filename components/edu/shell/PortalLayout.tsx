@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { GraduationCap, BookOpen, Bookmark, LayoutDashboard, Users, Video, Settings, LogOut, ChevronRight, Menu, Bell, MessageCircle, PenLine, Sparkles, BarChart3, Trophy, Layers, Megaphone, ClipboardList, Award, Search, X, Activity, Route, CalendarDays, MessagesSquare, HelpCircle, type LucideIcon } from 'lucide-react';
 import { useEdu } from '../../../lib/edu-store';
-import { relTime } from '../../../lib/learning';
+import { relTime, kstTime } from '../../../lib/learning';
 import { CharacterAvatar, Logo } from '../ui';
 import { SiteBanner } from './SiteBanner';
 import { ROLES } from '../../../lib/constants';
@@ -129,7 +129,7 @@ export function PortalLayout({ children }: { children: ReactNode }) {
     bookmarks: progress.filter((p) => p.bookmark).length,
     notices: data.announcements.filter((a) => !a.read && new Date(a.created).getTime() > nowMs - 30 * 86400000).length,
     revise: (data.submissions ?? []).filter((s) => s.status === 'revise' && s.user_id === user.id).length,
-    events: (data.events ?? []).filter((e) => new Date(e.starts).getTime() > nowMs && new Date(e.starts).getTime() - nowMs < 7 * 86400000).length,
+    events: (data.events ?? []).filter((e) => kstTime(e.starts).getTime() > nowMs && kstTime(e.starts).getTime() - nowMs < 7 * 86400000).length,
     submissions: (data.submissions ?? []).filter((s) => s.status === 'submitted').length,
     pending: (data.users ?? []).filter((u) => u.status === 'pending').length,
     questions: data.messages.filter((m) => !m.reply).length,

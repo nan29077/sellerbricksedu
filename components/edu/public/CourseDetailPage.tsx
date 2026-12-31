@@ -7,10 +7,10 @@ import { Button, CharacterAvatar, Empty, Pill, ProgressBar, Stars } from '../ui'
 import { ResetCourseButton } from '../learn/EventsPaths';
 
 export function CourseDetailPage({ id }: { id: string }) {
-  const { courses, ls, pfor, pct, user, go, data, perform, busy } = useEdu();
+  const { courses, ls, pfor, pct, user, go, data, perform, busy, ask } = useEdu();
   const c = courses.find((x) => x.id === id);
   const [draft, setDraft] = useState<{ rating: number; body: string } | null>(null);
-  if (!c) return <main className="container section"><Empty title="과정을 찾을 수 없어요" description="교육 과정 목록에서 다시 선택해 주세요." /></main>;
+  if (!c) return <main className="container section"><Empty title="과정을 찾을 수 없어요" description="삭제되었거나 아직 공개되지 않은 과정이에요. 교육 과정 목록에서 다시 선택해 주세요." action={<Button small onClick={() => go(user ? '/learn/courses' : '/courses')}>교육 과정 목록</Button>} /></main>;
   const items = ls(c.id), total = items.reduce((s, l) => s + l.duration, 0), pc = pct(c.id);
   const sections = items.reduce<{ name: string; lessons: typeof items }[]>((acc, l) => {
     const name = l.section || '커리큘럼';
@@ -61,7 +61,7 @@ export function CourseDetailPage({ id }: { id: string }) {
           {objectives.length > 0 && (
             <div className="panel objectives">
               <h2><Target className="purple" size={22} /> 이 과정에서 배우는 것</h2>
-              <ul>{objectives.map((o) => <li key={o}><CheckCircle2 size={17} />{o}</li>)}</ul>
+              <ul>{objectives.map((o, i) => <li key={i}><CheckCircle2 size={17} />{o}</li>)}</ul>
             </div>
           )}
           <div className="panel">
@@ -73,6 +73,8 @@ export function CourseDetailPage({ id }: { id: string }) {
                 {s.lessons.map((l) => {
                   const p = pfor(l.id), i = items.indexOf(l);
                   const locked = !user && !l.preview;
+                  // 순차 학습 과정: 앞 강의를 끝내야 열리는 강의는 자물쇠로 표시 (눌러도 강의 화면에서 안내)
+                  const seqLocked = !!user && user.role === 'student' && !!c.sequential && i > 0 && !p.complete && !pfor(items[i - 1].id).complete;
                   return (
                     <button key={l.id} className={'lesson-row ' + (p.complete ? 'done' : '')} onClick={() => go(locked ? `/login?return_to=${encodeURIComponent('/lesson/' + l.id)}` : '/lesson/' + l.id)}>
                       <span className="lesson-number">{String(i + 1).padStart(2, '0')}</span>
@@ -80,7 +82,7 @@ export function CourseDetailPage({ id }: { id: string }) {
                         <b>{l.title}</b>
                         <span>{fmt(l.duration)} · 확인 문제 {l.questions.length}개{!l.video ? ' · 영상 등록 예정' : ''}{l.preview ? ' · 미리보기 가능' : ''}{p.watched && !p.complete ? ` · ${Math.min(100, Math.round((p.watched / l.duration) * 100))}% 시청` : ''}</span>
                       </div>
-                      {p.complete ? <CheckCircle2 size={20} className="purple" /> : locked ? <Lock size={17} /> : <Play size={19} />}
+                      {p.complete ? <CheckCircle2 size={20} className="purple" /> : locked || seqLocked ? <Lock size={17} aria-label={seqLocked ? '이전 강의 완료 후 열림' : '로그인 필요'} /> : <Play size={19} />}
                     </button>
                   );
                 })}
@@ -109,7 +111,7 @@ export function CourseDetailPage({ id }: { id: string }) {
                   <div className="between"><Button small secondary onClick={() => setDraft(null)}>취소</Button><Button small type="submit" disabled={busy || !draft.rating}>{mine ? '후기 수정' : '후기 등록'}</Button></div>
                 </form>
               ) : (
-                <div className="between"><Button small secondary onClick={() => setDraft({ rating: mine?.rating || 5, body: mine?.body || '' })}>{mine ? '내 후기 수정' : '후기 작성'}</Button>{mine && <button className="text-link" onClick={() => perform('review', { courseId: c.id, rating: 5, remove: true }, '후기를 삭제했습니다.')}>삭제</button>}</div>
+                <div className="between"><Button small secondary onClick={() => setDraft({ rating: mine?.rating || 5, body: mine?.body || '' })}>{mine ? '내 후기 수정' : '후기 작성'}</Button>{mine && <button className="text-link" onClick={async () => { if (await ask('내 후기를 삭제할까요?', undefined, { danger: true, confirmLabel: '삭제' })) perform('review', { courseId: c.id, rating: 5, remove: true }, '후기를 삭제했습니다.'); }}>삭제</button>}</div>
               )
             )}
             {reviews.slice(0, 20).map((r) => (
